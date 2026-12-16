@@ -36,9 +36,11 @@ section will link to it.
 - `uv.lock` committed and enforced (`--locked`); `pip-audit` on the exported lockfile in CI;
   Dependabot for uv, Docker and GitHub Actions; actions pinned to commit SHAs;
   `permissions: contents: read` by default.
-- CodeQL code scanning for Python (`.github/workflows/codeql.yml`) on pull requests, pushes to
-  `main` and a weekly schedule. It runs once the repository is public: code scanning on a
-  private repository needs GitHub Code Security, so the job is skipped while it is private.
+- CodeQL code scanning for Python (`.github/workflows/codeql.yml`) on pull requests and pushes
+  to `main`. Code scanning on a private repository needs GitHub Code Security, so the job
+  checks the repository's visibility and is skipped while it is private. A weekly scheduled run
+  is added when the repository goes public, since a scheduled event does not report the
+  visibility.
 - To turn on in the repository settings (an owner's step): Dependabot alerts and security
   updates, secret scanning with push protection, and, when the repository is public, private
   vulnerability reporting.

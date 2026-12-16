@@ -29,8 +29,8 @@ a cloud VM or a Raspberry Pi. It is the successor of the private `where-is-hoste
   browser version tied to the Playwright version, running as a non-root user.
 - 🩺 **Doctor Command**: `hartography doctor` launches headless Chromium and prints its version
   and executable, so a new host can be checked in one command.
-- 🔒 **No Telemetry**: Hartography adds no telemetry of its own; the only site it loads is the
-  one you ask for.
+- 🔒 **No Telemetry**: Hartography adds no telemetry of its own; it loads only the page you ask
+  for and whatever that page itself requests.
 
 ## 🚀 Quick Start
 
@@ -179,7 +179,7 @@ cd hartography
 uv sync --locked
 uv run playwright install chromium
 
-# Install the pre-commit hooks (ruff lint and format on staged files)
+# Install the pre-commit hooks (ruff lint and format on staged files, mypy on the project)
 uv run pre-commit install
 ```
 
@@ -278,6 +278,17 @@ follows. GitHub's "Cite this repository" button reads [`CITATION.cff`](CITATION.
   version = {0.1.0.dev0},
   url     = {https://github.com/estcarisimo/hartography}
 }
+
+@inproceedings{kumar2024choices,
+  author    = {Kumar, Rashna and Carisimo, Esteban and De Angelis Riva, Lukas and
+               Buzzone, Mauricio and Bustamante, Fabi{\'a}n E. and Qazi, Ihsan Ayyub and
+               Beir{\'o}, Mariano G.},
+  title     = {Of Choices and Control -- A Comparative Analysis of Government Hosting},
+  booktitle = {Proceedings of the 2024 ACM Internet Measurement Conference},
+  series    = {IMC '24},
+  year      = {2024},
+  doi       = {10.1145/3646547.3688447}
+}
 ```
 
 ## 📄 License
@@ -290,7 +301,7 @@ Not licensed yet: the repository is private. A license is chosen before it goes 
 - [HTTP Archive (HAR) format, W3C draft](https://w3c.github.io/web-performance/specs/HAR/Overview.html)
 - [Who Hosts the Government? Exploring the Infrastructure of Digital Public Services](https://pulse.internetsociety.org/en/blog/who-hosts-the-government-exploring-the-infrastructure-of-digital-public-services/) (Internet Society Pulse)
 
-## 🙏 Acknowledgements
+## 🙏 Acknowledgments
 
 The measurements this tool will report follow our work on government web hosting:
 

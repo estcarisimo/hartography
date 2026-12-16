@@ -59,7 +59,7 @@ def _configure_logging(verbose: bool) -> None:
     package_logger.propagate = False
 
 
-@app.callback()
+@app.callback(help="Load a website in Chrome, capture its HAR, and report where it is hosted.")
 def main(
     version: Annotated[
         bool,
@@ -86,7 +86,7 @@ def main(
     _configure_logging(verbose)
 
 
-@app.command()
+@app.command(help="Check that Chromium starts, and print its version and path.")
 def doctor() -> None:
     """Check that Chromium starts, and print its version and path.
 
@@ -106,7 +106,10 @@ def doctor() -> None:
     typer.echo(info.executable)
 
 
-@app.command("capture")
+@app.command(
+    "capture",
+    help="Load a page in Chromium, write its HAR and a per-host summary, and print a table.",
+)
 def capture_command(
     url: Annotated[str, typer.Argument(help="URL or host name to load, e.g. example.com.")],
     output_dir: Annotated[

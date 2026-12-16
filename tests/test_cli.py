@@ -279,3 +279,12 @@ def test_capture_reports_a_missing_browser(monkeypatch: pytest.MonkeyPatch, tmp_
     assert result.exit_code == 1
     assert "Chromium is not installed" in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("command", [[], ["capture"], ["doctor"]])
+def test_help_leaves_out_the_docstring_sections(command: list[str]) -> None:
+    result = runner.invoke(app, [*command, "--help"])
+    assert result.exit_code == 0
+    assert "Parameters" not in result.stdout
+    assert "Raises" not in result.stdout
