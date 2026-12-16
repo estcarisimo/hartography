@@ -65,3 +65,8 @@ markers = [
     "math: compared against an independent computation of the same quantity",
     "behaviour: pins the current behavior",
 ]
+
+[tool.coverage.run]
+source = ["hartography"]
+concurrency = ["thread", "greenlet"]
+patch = ["subprocess"]
