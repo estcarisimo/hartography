@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   addresses and TLS version, subject, issuer and validity. Prints the same as a table. Options
   `--output-dir`, `--timeout`, `--settle`, `--ignore-https-errors` and `--force`.
 - The container image has a `/out` directory owned by `pwuser` for captures.
+- CI builds the image with the runner's own Docker daemon, so the build pulls nothing from
+  Docker Hub and its rate limit cannot fail the `docker` job.
 - Project skeleton: `src/` layout, uv lockfile, Typer CLI with `--version` and `doctor`.
 - `hartography doctor` launches the full Chromium build in headless mode through Playwright and
   prints its version and executable. A missing browser and a browser that fails to start get
