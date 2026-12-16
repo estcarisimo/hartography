@@ -114,6 +114,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
       - name: Build the image (linux/amd64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -124,3 +126,10 @@ jobs:
         run: docker run --rm hartography:ci --version
       - name: Chromium starts inside the image
         run: docker run --rm --ipc=host hartography:ci doctor
+      - name: The image captures a live page into a mounted directory
+        run: |
+          mkdir -p capture
+          docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+            hartography:ci capture example.com
+          test -s capture/example.com.har
+          python3 -m json.tool capture/example.com.summary.json

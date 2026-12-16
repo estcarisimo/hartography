@@ -34,6 +34,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
+    "cryptography>=44",
     "mypy>=1.15",
     "pre-commit>=4.2",
     "pytest>=8.3",
