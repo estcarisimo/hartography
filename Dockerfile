@@ -14,7 +14,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+RUN uv sync --locked --no-dev --no-editable \
+    && mkdir /out \
+    && chown pwuser:pwuser /out
 
 USER pwuser
 WORKDIR /out

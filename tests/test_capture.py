@@ -1,0 +1,74 @@
+import json
+from pathlib import Path
+
+import pytest
+from sites import CA_NAME, LEAF_NAME
+
+from hartography.capture import CaptureError, capture, normalize_url
+from hartography.har import load_har, summarize
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("example.com", "https://example.com/"),
+        ("  example.com/path?q=1  ", "https://example.com/path?q=1"),
+        ("HTTP://Example.com", "http://Example.com/"),
+        ("https://example.com:8443/a", "https://example.com:8443/a"),
+    ],
+)
+def test_normalize_url(raw: str, expected: str) -> None:
+    assert normalize_url(raw) == expected
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("raw", "message"),
+    [("ftp://example.com/", "only http and https"), ("https:///path", "no host name")],
+)
+def test_normalize_url_rejects(raw: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        normalize_url(raw)
+
+
+@pytest.mark.behaviour
+def test_capture_records_every_request_with_its_server_ip(http_site: str, tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    result = capture(http_site, har_path, settle=0.5)
+    assert result.final_url == http_site
+    assert result.browser_version.split(".")[0].isdigit()
+    entries = load_har(har_path)["log"]["entries"]
+    urls = {entry["request"]["url"] for entry in entries}
+    assert {http_site, f"{http_site}style.css", f"{http_site}app.js"} <= urls
+    assert all("text" not in entry["response"]["content"] for entry in entries)
+    (host,) = summarize(entries)
+    assert host.host == "localhost"
+    assert host.requests >= 3
+    assert host.server_ips == ("127.0.0.1",)
+    assert host.transfer_bytes > len("p { color: teal; }\n" * 50)
+    assert host.tls is None
+
+
+@pytest.mark.behaviour
+def test_capture_records_tls_details(https_site: str, tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    capture(https_site, har_path, settle=0.5, ignore_https_errors=True)
+    (host,) = summarize(json.loads(har_path.read_text())["log"]["entries"])
+    assert host.tls is not None
+    assert host.tls.protocol.startswith("TLS 1.")
+    assert host.tls.subject == LEAF_NAME
+    assert host.tls.issuer == CA_NAME
+    assert host.tls.valid_from < host.tls.valid_to
+
+
+@pytest.mark.behaviour
+def test_capture_refuses_an_untrusted_certificate(https_site: str, tmp_path: Path) -> None:
+    with pytest.raises(CaptureError, match="ERR_CERT_AUTHORITY_INVALID"):
+        capture(https_site, tmp_path / "page.har", settle=0)
+
+
+@pytest.mark.behaviour
+def test_capture_fails_on_a_closed_port(tmp_path: Path) -> None:
+    with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
+        capture("http://127.0.0.1:9/", tmp_path / "page.har", settle=0)

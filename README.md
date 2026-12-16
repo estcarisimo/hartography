@@ -7,13 +7,19 @@ of the private `where-is-hosted` prototype ("Dominico").
 ![CI](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 
-> **Status: pre-alpha, private.** Today the package installs, its CLI runs, and the container
-> starts Chromium. Capture and the report are not implemented yet; see `CHANGELOG.md`.
+> **Status: pre-alpha, private.** Capture works: the HAR, the server IP of every request and the
+> TLS certificate of every HTTPS host. AS numbers and names, DNS and the report are not
+> implemented yet; see `CHANGELOG.md`.
 
 ## ✨ Features
 
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
   browser version tied to the Playwright version.
+- 📼 **HAR capture**: `hartography capture` loads a page in headless Chromium and writes its HAR
+  with the server IP address of every request and the TLS details of every HTTPS response.
+  Response bodies are left out; their sizes are kept.
+- 🧾 **Per-host summary**: requests, bytes, server IPs, TLS version and certificate issuer per
+  host, as a table on the terminal and as JSON next to the HAR.
 - 🩺 **Doctor command**: `hartography doctor` launches headless Chromium and prints its
   version and executable, so a new host can be checked in one command.
 
@@ -41,6 +47,18 @@ uv run hartography --version
 # Check that Chromium starts on this host
 uv run hartography doctor
 
+# Capture a page: writes example.com.har and example.com.summary.json in ./out
+uv run hartography capture example.com -o out
+
+# Keep recording for 5 s after the load event, wait up to 60 s for it
+uv run hartography capture https://www.example.com/ -o out --settle 5 --timeout 60
+
+# Capture a site whose certificate Chromium rejects (expired, self-signed)
+uv run hartography capture https://expired.example/ -o out --ignore-https-errors
+
+# Overwrite an earlier capture of the same host
+uv run hartography capture example.com -o out --force
+
 # Debug logging on stderr
 uv run hartography -v doctor
 ```
@@ -51,7 +69,17 @@ uv run hartography -v doctor
 docker build -t hartography .
 docker run --rm hartography --version
 docker run --rm --ipc=host hartography doctor
+
+# Capture into ./out on the host
+mkdir -p out
+docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+  hartography capture example.com
 ```
+
+The output files are named after the host (and the port, if the URL has one). An existing file
+is not overwritten unless `--force` is given. The HAR holds request and response headers,
+including any `Set-Cookie` the site sends to the fresh browser profile; treat it as data from
+that site before you share it.
 
 The image runs as the non-root `pwuser` from the Playwright base image. It is built for
 `linux/amd64` today; `linux/arm64` (Raspberry Pi) is planned.
@@ -63,7 +91,10 @@ src/hartography/
 ├── __init__.py     # package version
 ├── __main__.py     # python -m hartography
 ├── browser.py      # launches headless Chromium through Playwright
-└── cli.py          # Typer CLI: --version, doctor
+├── capture.py      # loads a page and records its HAR
+├── har.py          # reads a HAR and summarizes it per host
+├── summary.py      # summary JSON and the terminal table
+└── cli.py          # Typer CLI: --version, doctor, capture
 ```
 
 ## 🧪 Development

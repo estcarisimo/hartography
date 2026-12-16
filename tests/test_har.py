@@ -1,0 +1,153 @@
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hartography.har import (
+    TlsDetails,
+    entry_bytes,
+    load_har,
+    server_ip,
+    summarize,
+    tls_details,
+)
+
+
+def entry(
+    url: str,
+    *,
+    status: int = 200,
+    transfer: int | None = None,
+    body: int | None = None,
+    ip: str | None = None,
+    security: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    response: dict[str, Any] = {"status": status}
+    if transfer is not None:
+        response["_transferSize"] = transfer
+    if body is not None:
+        response["bodySize"] = body
+    record: dict[str, Any] = {"request": {"url": url}, "response": response}
+    if ip is not None:
+        record["serverIPAddress"] = ip
+    if security is not None:
+        record["_securityDetails"] = security
+    return record
+
+
+SECURITY = {
+    "protocol": "TLS 1.3",
+    "subjectName": "www.example.test",
+    "issuer": "Example Test CA",
+    "validFrom": 1_700_000_000,
+    "validTo": 1_800_000_000,
+}
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("transfer", "body", "expected"),
+    [(500, 400, 500), (-1, 400, 400), (0, 0, 0), (None, -1, 0), (None, None, 0)],
+)
+def test_entry_bytes_prefers_transfer_size(
+    transfer: int | None, body: int | None, expected: int
+) -> None:
+    assert entry_bytes(entry("https://a.test/", transfer=transfer, body=body)) == expected
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("192.0.2.10", "192.0.2.10"),
+        ("[2001:db8::1]", "2001:db8::1"),
+        ("2001:0db8:0000::0001", "2001:db8::1"),
+        ("", None),
+        ("not-an-ip", None),
+        (None, None),
+    ],
+)
+def test_server_ip_is_canonical_or_none(raw: str | None, expected: str | None) -> None:
+    assert server_ip(entry("https://a.test/", ip=raw)) == expected
+
+
+@pytest.mark.behaviour
+def test_tls_details_parses_playwright_security_details() -> None:
+    details = tls_details(entry("https://a.test/", security=SECURITY))
+    assert details == TlsDetails(
+        protocol="TLS 1.3",
+        subject="www.example.test",
+        issuer="Example Test CA",
+        valid_from=datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC),
+        valid_to=datetime(2027, 1, 15, 8, 0, tzinfo=UTC),
+    )
+
+
+@pytest.mark.behaviour
+def test_tls_details_is_none_without_security_details() -> None:
+    assert tls_details(entry("http://a.test/")) is None
+    assert tls_details(entry("https://a.test/", security={"protocol": ""})) is None
+
+
+@pytest.mark.math
+def test_summarize_matches_a_hand_count() -> None:
+    entries = [
+        entry("https://www.example.test/", transfer=1000, ip="192.0.2.10", security=SECURITY),
+        entry("https://www.example.test/app.js", transfer=300, ip="192.0.2.11"),
+        entry("https://www.example.test/logo.png", transfer=-1, body=200, ip="[2001:db8::1]"),
+        entry("https://CDN.example.test/lib.js", transfer=5000, ip="198.51.100.7"),
+        entry("https://cdn.example.test/font.woff2", transfer=2500, ip="198.51.100.7"),
+        entry("http://plain.example.test/pixel.gif", body=43),
+        entry("https://www.example.test/blocked.js", status=0, transfer=999),
+        entry("data:image/png;base64,AAAA", body=4),
+        entry("chrome-extension://abc/x.js", body=4),
+    ]
+    hosts = summarize(entries)
+    assert [host.host for host in hosts] == [
+        "cdn.example.test",
+        "www.example.test",
+        "plain.example.test",
+    ]
+    cdn, www, plain = hosts
+    assert (cdn.requests, cdn.transfer_bytes, cdn.server_ips) == (2, 7500, ("198.51.100.7",))
+    assert (www.requests, www.transfer_bytes) == (3, 1500)
+    assert www.server_ips == ("192.0.2.10", "192.0.2.11", "2001:db8::1")
+    assert www.tls is not None and www.tls.issuer == "Example Test CA"
+    assert cdn.tls is None
+    assert (plain.requests, plain.transfer_bytes, plain.server_ips, plain.tls) == (1, 43, (), None)
+
+
+@pytest.mark.behaviour
+def test_summarize_breaks_byte_ties_by_host_name() -> None:
+    hosts = summarize([entry("https://b.test/", body=10), entry("https://a.test/", body=10)])
+    assert [host.host for host in hosts] == ["a.test", "b.test"]
+
+
+@pytest.mark.behaviour
+def test_summarize_keeps_the_first_tls_details_per_host() -> None:
+    later = {**SECURITY, "issuer": "Other CA"}
+    hosts = summarize(
+        [
+            entry("https://a.test/", security=SECURITY),
+            entry("https://a.test/x", security=later),
+        ]
+    )
+    assert hosts[0].tls is not None and hosts[0].tls.issuer == "Example Test CA"
+
+
+@pytest.mark.behaviour
+def test_load_har_reads_entries(tmp_path: Path) -> None:
+    path = tmp_path / "page.har"
+    path.write_text(json.dumps({"log": {"entries": [entry("https://a.test/")]}}))
+    assert load_har(path)["log"]["entries"][0]["request"]["url"] == "https://a.test/"
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("document", [[], {"log": {}}, {"log": {"entries": {}}}])
+def test_load_har_rejects_other_json(tmp_path: Path, document: object) -> None:
+    path = tmp_path / "page.har"
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="not a HAR file"):
+        load_har(path)

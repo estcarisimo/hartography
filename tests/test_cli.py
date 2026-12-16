@@ -1,6 +1,9 @@
+import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -8,6 +11,7 @@ from typer.testing import CliRunner
 
 from hartography import __version__
 from hartography.browser import BrowserInfo, BrowserUnavailableError
+from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
 
 runner = CliRunner()
@@ -79,3 +83,104 @@ def test_without_verbose_no_debug_messages(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.exit_code == 0, result.output
     assert "DEBUG" not in result.stderr
     assert result.stdout.splitlines()[1:] == ["chromium 1.2.3.4", "/opt/chrome"]
+
+
+def _fake_capture(har: Mapping[str, object]) -> Callable[..., CaptureResult]:
+    def run(url: str, har_path: Path, **options: object) -> CaptureResult:
+        har_path.write_text(json.dumps(har))
+        return CaptureResult(
+            url=url,
+            final_url=url,
+            browser_version="1.2.3.4",
+            started_at=datetime(2026, 12, 16, tzinfo=UTC),
+            har_path=har_path,
+        )
+
+    return run
+
+
+FAKE_HAR: dict[str, object] = {
+    "log": {
+        "entries": [
+            {
+                "request": {"url": "https://www.example.test/"},
+                "response": {"status": 200, "_transferSize": 1200},
+                "serverIPAddress": "192.0.2.10",
+            },
+            {
+                "request": {"url": "https://cdn.example.test/a.js"},
+                "response": {"status": 200, "_transferSize": 3400},
+                "serverIPAddress": "198.51.100.7",
+            },
+        ]
+    }
+}
+
+
+@pytest.mark.behaviour
+def test_capture_writes_har_and_summary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0] == "https://www.example.test/ -> https://www.example.test/"
+    assert lines[1] == "chromium 1.2.3.4, 2 hosts, 2 requests, 4600 bytes"
+    assert lines[3].startswith("HOST")
+    assert lines[4].startswith("cdn.example.test")
+    assert lines[-2] == f"HAR:     {out / 'www.example.test.har'}"
+    assert lines[-1] == f"Summary: {out / 'www.example.test.summary.json'}"
+    summary = json.loads((out / "www.example.test.summary.json").read_text())
+    assert [host["host"] for host in summary["hosts"]] == ["cdn.example.test", "www.example.test"]
+    assert summary["har"] == "www.example.test.har"
+
+
+@pytest.mark.behaviour
+def test_capture_names_files_with_the_port(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    result = runner.invoke(app, ["capture", "http://localhost:8080/x", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "localhost_8080.har").is_file()
+
+
+@pytest.mark.behaviour
+def test_capture_refuses_to_overwrite_without_force(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    (tmp_path / "www.example.test.har").write_text("{}")
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "already exists; pass --force" in result.stderr
+    forced = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), "--force"])
+    assert forced.exit_code == 0, forced.output
+
+
+@pytest.mark.behaviour
+def test_capture_rejects_other_schemes(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["capture", "ftp://example.test/", "-o", str(tmp_path)])
+    assert result.exit_code == 2
+    assert "only http and https" in result.stderr
+
+
+@pytest.mark.behaviour
+def test_capture_exits_1_when_the_page_does_not_load(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fail(url: str, har_path: Path, **options: object) -> CaptureResult:
+        raise CaptureError(f"could not load {url}: net::ERR_NAME_NOT_RESOLVED")
+
+    monkeypatch.setattr("hartography.cli.capture", fail)
+    result = runner.invoke(app, ["capture", "nonexistent.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "ERR_NAME_NOT_RESOLVED" in result.stderr
+    assert not (tmp_path / "nonexistent.example.test.summary.json").exists()
+
+
+@pytest.mark.behaviour
+def test_capture_end_to_end(http_site: str, tmp_path: Path) -> None:
+    result = runner.invoke(app, ["capture", http_site, "-o", str(tmp_path), "--settle", "0.5"])
+    assert result.exit_code == 0, result.output
+    summary = json.loads(next(tmp_path.glob("localhost_*.summary.json")).read_text())
+    assert summary["hosts"][0]["host"] == "localhost"
+    assert summary["hosts"][0]["server_ips"] == ["127.0.0.1"]

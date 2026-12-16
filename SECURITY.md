@@ -24,7 +24,11 @@ section will link to it.
 ## What the tool does today
 
 - `hartography doctor` launches headless Chromium and closes it without opening any page.
-- It writes no files and sends no telemetry.
+- `hartography capture` loads the URL it is given in a fresh browser profile and writes a HAR
+  and a JSON summary into the output directory. Playwright starts Chromium without its own
+  sandbox by default, so the container is the boundary: run captures of untrusted sites there. It overwrites files only with `--force`. `--ignore-https-errors` turns off
+  certificate checks for that one page load.
+- It sends no telemetry.
 
 ## What is in place
 

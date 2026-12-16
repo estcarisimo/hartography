@@ -1,12 +1,17 @@
 """Command-line interface."""
 
 import logging
+from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 import typer
 
 from hartography import __version__
 from hartography.browser import BrowserUnavailableError, inspect_chromium
+from hartography.capture import CaptureError, capture, normalize_url
+from hartography.har import load_har, summarize
+from hartography.summary import build_summary, format_table, write_summary
 
 logger = logging.getLogger(__name__)
 
@@ -99,3 +104,117 @@ def doctor() -> None:
     typer.echo(f"hartography {__version__}")
     typer.echo(f"{info.name} {info.version}")
     typer.echo(info.executable)
+
+
+@app.command("capture")
+def capture_command(
+    url: Annotated[str, typer.Argument(help="URL or host name to load, e.g. example.com.")],
+    output_dir: Annotated[
+        Path,
+        typer.Option(
+            "--output-dir",
+            "-o",
+            file_okay=False,
+            dir_okay=True,
+            writable=True,
+            resolve_path=True,
+            help="Directory for <host>.har and <host>.summary.json; created if missing.",
+        ),
+    ] = Path(),
+    timeout: Annotated[
+        float, typer.Option(min=1.0, help="Seconds to wait for the page's load event.")
+    ] = 30.0,
+    settle: Annotated[
+        float, typer.Option(min=0.0, help="Seconds to keep recording after the load event.")
+    ] = 2.0,
+    ignore_https_errors: Annotated[
+        bool,
+        typer.Option(
+            "--ignore-https-errors",
+            help="Load the page even if Chromium rejects its certificate.",
+        ),
+    ] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite existing output files.")
+    ] = False,
+) -> None:
+    """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
+
+    Parameters
+    ----------
+    url : str
+        URL or host name to load.
+    output_dir : pathlib.Path
+        Directory for the output files.
+    timeout : float
+        Seconds to wait for the page's load event.
+    settle : float
+        Seconds to keep recording after the load event.
+    ignore_https_errors : bool
+        Load the page even if Chromium rejects its certificate.
+    force : bool
+        Overwrite existing output files.
+
+    Raises
+    ------
+    typer.BadParameter
+        If the URL is not HTTP(S).
+    typer.Exit
+        With code 1 when an output file exists without ``--force``, Chromium cannot be
+        launched or the page does not load.
+    """
+    try:
+        target = normalize_url(url)
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="URL") from error
+    stem = _file_stem(target)
+    har_path = output_dir / f"{stem}.har"
+    summary_path = output_dir / f"{stem}.summary.json"
+    existing = [path for path in (har_path, summary_path) if path.exists()]
+    if existing and not force:
+        typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
+        raise typer.Exit(code=1)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        result = capture(
+            target,
+            har_path,
+            timeout=timeout,
+            settle=settle,
+            ignore_https_errors=ignore_https_errors,
+        )
+    except (BrowserUnavailableError, CaptureError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from error
+    hosts = summarize(load_har(har_path)["log"]["entries"])
+    write_summary(build_summary(result, hosts), summary_path)
+    total_requests = sum(host.requests for host in hosts)
+    total_bytes = sum(host.transfer_bytes for host in hosts)
+    typer.echo(f"{result.url} -> {result.final_url}")
+    typer.echo(
+        f"chromium {result.browser_version}, {len(hosts)} hosts, "
+        f"{total_requests} requests, {total_bytes} bytes"
+    )
+    typer.echo("")
+    typer.echo(format_table(hosts))
+    typer.echo("")
+    typer.echo(f"HAR:     {har_path}")
+    typer.echo(f"Summary: {summary_path}")
+
+
+def _file_stem(url: str) -> str:
+    """Return the output file stem for a URL: its host name, plus the port when one is given.
+
+    Parameters
+    ----------
+    url : str
+        A normalized HTTP(S) URL.
+
+    Returns
+    -------
+    str
+        For example ``example.com`` or ``localhost_8443``.
+    """
+    parts = urlsplit(url)
+    host = parts.hostname or "page"
+    return f"{host}_{parts.port}" if parts.port else host
