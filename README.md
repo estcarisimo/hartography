@@ -120,25 +120,26 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of example.com from the container in CI (GitHub Actions run 49907346086,
+A capture of example.com from the container in CI (GitHub Actions run 49909354108,
 December 16, 2026):
 
 ```console
 $ docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
     hartography:ci capture example.com
 https://example.com/ -> https://example.com/
-chromium 160.0.8195.19, 1 hosts, 2 requests, 0 failed, 1998 bytes
+chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2146 bytes
 
-HOST         IPS             REQUESTS  FAILED  BYTES  TLS      ISSUER
-example.com  172.66.147.243         2       0   1998  TLS 1.3  Cloudflare TLS Issuing ECC CA 3
+HOST         IPS             REQUESTS  FAILED  BYTES  TLS   ISSUER
+example.com  172.66.147.243         2       0   2146  QUIC  Cloudflare TLS Issuing ECC CA 3
 
 HAR:     /out/example.com.har
 Summary: /out/example.com.summary.json
 ```
 
-The TLS column can also read `QUIC`, as it did in an earlier CI run against the same site. That
-means the response came over HTTP/3: Chromium reports the connection's protocol, and for HTTP/3
-that is QUIC (which carries TLS 1.3) rather than a TLS version.
+`QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
+protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version. Other
+runs against the same site showed `TLS 1.3`, since Chromium tries HTTP/3 only once it has
+learned the site offers it.
 
 ## 🤝 Contributing
 
