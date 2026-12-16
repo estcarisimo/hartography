@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use hartography in your work, please cite it and the paper its method follows."
+message: "If you use hartography in your work, please cite it and the IMC 2024 paper its method follows."
 title: "hartography"
 type: software
 version: 0.1.0.dev0

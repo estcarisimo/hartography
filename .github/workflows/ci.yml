@@ -34,6 +34,12 @@ jobs:
           uv run --locked ruff format --check .
       - name: Validate CITATION.cff
         run: uvx --from cffconvert==2.0.0 cffconvert --validate
+      - name: Playwright pin matches the base image tag
+        run: |
+          pin=$(sed -n 's/.*"playwright==\([0-9.]*\)".*/\1/p' pyproject.toml)
+          tag=$(sed -n 's|.*playwright/python:v\([0-9.]*\)-.*|\1|p' Dockerfile)
+          echo "pyproject.toml: playwright==${pin}; Dockerfile: v${tag}"
+          test -n "$pin" && test "$pin" = "$tag"
 
   typecheck:
     name: typecheck
@@ -50,10 +56,14 @@ jobs:
       - run: uv sync --locked
       - run: uv run mypy
 
-  test:
-    name: test
+  pytest:
+    name: pytest (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,11 +71,23 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: uv sync --locked
       - name: Install Playwright's Chromium
         run: uv run playwright install --with-deps chromium
       - run: uv run pytest
+
+  test:
+    name: test
+    needs: pytest
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every pytest job passed
+        env:
+          RESULT: ${{ needs.pytest.result }}
+        run: test "$RESULT" = "success"
 
   audit:
     name: audit

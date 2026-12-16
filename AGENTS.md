@@ -39,7 +39,7 @@ docker build -t hartography . && docker run --rm --ipc=host hartography doctor
 - Every test carries exactly one marker: `math` (compared against an independent computation)
   or `behaviour` (pins current behavior).
 - The `playwright` pin in `pyproject.toml` and the base image tag in the `Dockerfile` move
-  together. Dependabot opens them as separate PRs; the `docker` CI job fails until both match,
+  together. Dependabot opens them as separate PRs; the `lint` CI job fails until both match,
   because the image's browsers belong to one Playwright version.
 - Tests do not reach the Internet. Pages under test are served locally.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.

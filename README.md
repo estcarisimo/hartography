@@ -102,7 +102,7 @@ Not licensed yet: the repository is private. A license is chosen before it goes 
 
 ## 🙏 Acknowledgements
 
-The measurements this tool will report follow two papers on government web hosting:
+The measurements this tool will report follow our work on government web hosting:
 
 - **Paper**: Of Choices and Control – A Comparative Analysis of Government Hosting<br>
   **Authors**: Rashna Kumar, Esteban Carisimo, Lukas De Angelis Riva, Mauricio Buzzone,

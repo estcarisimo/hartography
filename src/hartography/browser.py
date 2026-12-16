@@ -28,14 +28,42 @@ class BrowserInfo:
     executable: str
 
 
+CHANNEL = "chromium"
+
 INSTALL_HINT = (
     "Chromium for Playwright is not installed. Run `uv run playwright install chromium` "
     "(add `--with-deps` on a fresh Linux host), or use the container image."
 )
 
+LAUNCH_HINT = (
+    "Chromium is installed but could not be launched. On a fresh Linux host, missing system "
+    "libraries are the usual cause: run `uv run playwright install-deps chromium`."
+)
+
+_MISSING_EXECUTABLE = "Executable doesn't exist"
+
+
+def _explain(error: Error) -> str:
+    """Return the hint that matches a Playwright launch error.
+
+    Parameters
+    ----------
+    error : playwright.sync_api.Error
+        The error raised by ``BrowserType.launch``.
+
+    Returns
+    -------
+    str
+        ``INSTALL_HINT`` when the executable is missing, ``LAUNCH_HINT`` otherwise.
+    """
+    return INSTALL_HINT if _MISSING_EXECUTABLE in error.message else LAUNCH_HINT
+
 
 def inspect_chromium() -> BrowserInfo:
-    """Launch headless Chromium once and return its name, version and executable.
+    """Launch Chromium once in headless mode and return its name, version and executable.
+
+    The full Chromium build is launched (Playwright's ``chromium`` channel), not the
+    stripped-down headless shell, so pages load the way they do in Chrome.
 
     Returns
     -------
@@ -50,9 +78,9 @@ def inspect_chromium() -> BrowserInfo:
     with sync_playwright() as playwright:
         browser_type = playwright.chromium
         try:
-            browser = browser_type.launch(headless=True)
+            browser = browser_type.launch(channel=CHANNEL, headless=True)
         except Error as error:
-            raise BrowserUnavailableError(f"{INSTALL_HINT}\n\n{error.message}") from error
+            raise BrowserUnavailableError(f"{_explain(error)}\n\n{error.message}") from error
         try:
             return BrowserInfo(
                 name=browser_type.name,

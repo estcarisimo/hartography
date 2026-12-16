@@ -36,6 +36,24 @@ def _print_version(value: bool) -> None:
         raise typer.Exit
 
 
+def _configure_logging(verbose: bool) -> None:
+    """Send the package's log records to stderr, replacing any earlier setup.
+
+    Parameters
+    ----------
+    verbose : bool
+        Log ``DEBUG`` and above when true, ``WARNING`` and above otherwise.
+    """
+    package_logger = logging.getLogger("hartography")
+    for handler in list(package_logger.handlers):
+        package_logger.removeHandler(handler)
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    package_logger.addHandler(handler)
+    package_logger.setLevel(logging.DEBUG if verbose else logging.WARNING)
+    package_logger.propagate = False
+
+
 @app.callback()
 def main(
     version: Annotated[
@@ -60,10 +78,7 @@ def main(
     verbose : bool
         Log debug messages to stderr.
     """
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.WARNING,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+    _configure_logging(verbose)
 
 
 @app.command()
