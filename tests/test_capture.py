@@ -26,7 +26,14 @@ def test_normalize_url(raw: str, expected: str) -> None:
 @pytest.mark.behaviour
 @pytest.mark.parametrize(
     ("raw", "message"),
-    [("ftp://example.com/", "only http and https"), ("https:///path", "no host name")],
+    [
+        ("ftp://example.com/", "only http and https"),
+        ("https:///path", "no host name"),
+        ("example.com:abc", "invalid port"),
+        ("example.com:99999", "invalid port"),
+        ("example.com:0", "invalid port"),
+        ("https://user:secret@example.com/", "remove the user name and password"),
+    ],
 )
 def test_normalize_url_rejects(raw: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
@@ -60,13 +67,16 @@ def test_capture_records_tls_details(https_site: str, tmp_path: Path) -> None:
     assert host.tls.protocol.startswith("TLS 1.")
     assert host.tls.subject == LEAF_NAME
     assert host.tls.issuer == CA_NAME
+    assert host.tls.valid_from is not None and host.tls.valid_to is not None
     assert host.tls.valid_from < host.tls.valid_to
 
 
 @pytest.mark.behaviour
 def test_capture_refuses_an_untrusted_certificate(https_site: str, tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
     with pytest.raises(CaptureError, match="ERR_CERT_AUTHORITY_INVALID"):
-        capture(https_site, tmp_path / "page.har", settle=0)
+        capture(https_site, har_path, settle=0)
+    assert not har_path.exists()
 
 
 @pytest.mark.behaviour
@@ -74,5 +84,7 @@ def test_capture_fails_on_a_closed_port(tmp_path: Path) -> None:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+    har_path = tmp_path / "page.har"
     with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
-        capture(f"http://127.0.0.1:{port}/", tmp_path / "page.har", settle=0)
+        capture(f"http://127.0.0.1:{port}/", har_path, settle=0)
+    assert not har_path.exists()

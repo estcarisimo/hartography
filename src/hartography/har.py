@@ -19,22 +19,23 @@ class TlsDetails:
     Attributes
     ----------
     protocol : str
-        Negotiated protocol, such as ``"TLS 1.3"``.
-    subject : str
-        Subject name of the server certificate.
-    issuer : str
-        Issuer name of the server certificate.
-    valid_from : datetime
-        Start of the certificate's validity, in UTC.
-    valid_to : datetime
-        End of the certificate's validity, in UTC.
+        Protocol Chromium reported: a TLS version such as ``"TLS 1.3"``, or ``"QUIC"`` for
+        HTTP/3.
+    subject : str or None
+        Subject name of the server certificate, or ``None`` if the HAR does not have it.
+    issuer : str or None
+        Issuer name of the server certificate, or ``None`` if the HAR does not have it.
+    valid_from : datetime or None
+        Start of the certificate's validity, in UTC, or ``None`` if the HAR does not have it.
+    valid_to : datetime or None
+        End of the certificate's validity, in UTC, or ``None`` if the HAR does not have it.
     """
 
     protocol: str
-    subject: str
-    issuer: str
-    valid_from: datetime
-    valid_to: datetime
+    subject: str | None
+    issuer: str | None
+    valid_from: datetime | None
+    valid_to: datetime | None
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ class HostSummary:
         Lower-case host name from the request URLs.
     requests : int
         Number of HTTP(S) requests to the host that got a response.
+    failed_requests : int
+        Number of HTTP(S) requests to the host that got no response: blocked, refused,
+        unresolved, or still in flight when the capture ended.
     transfer_bytes : int
         Bytes received from the host: the transfer size when Chromium reported one, otherwise
         the body size, otherwise zero.
@@ -58,6 +62,7 @@ class HostSummary:
 
     host: str
     requests: int
+    failed_requests: int
     transfer_bytes: int
     server_ips: tuple[str, ...]
     tls: TlsDetails | None
@@ -152,10 +157,69 @@ def tls_details(entry: Mapping[str, Any]) -> TlsDetails | None:
         return None
     return TlsDetails(
         protocol=str(details["protocol"]),
-        subject=str(details.get("subjectName", "")),
-        issuer=str(details.get("issuer", "")),
-        valid_from=datetime.fromtimestamp(float(details.get("validFrom", 0)), tz=UTC),
-        valid_to=datetime.fromtimestamp(float(details.get("validTo", 0)), tz=UTC),
+        subject=_text(details.get("subjectName")),
+        issuer=_text(details.get("issuer")),
+        valid_from=_timestamp(details.get("validFrom")),
+        valid_to=_timestamp(details.get("validTo")),
+    )
+
+
+def _text(value: object) -> str | None:
+    """Return a non-empty string as is, anything else as ``None``.
+
+    Parameters
+    ----------
+    value : object
+        A field of ``_securityDetails``.
+
+    Returns
+    -------
+    str or None
+        The string, or ``None`` when the field is missing, empty or not a string.
+    """
+    return value if isinstance(value, str) and value else None
+
+
+def _timestamp(value: object) -> datetime | None:
+    """Return a Unix timestamp in seconds as a UTC datetime.
+
+    Parameters
+    ----------
+    value : object
+        A field of ``_securityDetails``.
+
+    Returns
+    -------
+    datetime or None
+        The time, or ``None`` when the field is missing or not a positive number.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        return None
+    return datetime.fromtimestamp(value, tz=UTC)
+
+
+def is_failed(entry: Mapping[str, Any]) -> bool:
+    """Tell whether a HAR entry got no response.
+
+    Playwright starts every entry with status ``-1`` and adds ``_failureText`` when the
+    request fails, so a status of zero or less, or a failure text, means no response arrived.
+
+    Parameters
+    ----------
+    entry : Mapping
+        One element of ``log.entries``.
+
+    Returns
+    -------
+    bool
+        True when the request failed or never finished.
+    """
+    response = entry.get("response", {})
+    status = response.get("status")
+    return (
+        not isinstance(status, int)
+        or status <= 0
+        or bool(response.get("_failureText") or entry.get("_failureText"))
     )
 
 
@@ -179,7 +243,8 @@ def _address_order(address: str) -> tuple[int, int]:
 def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
     """Group HAR entries by host.
 
-    Entries whose URL is not HTTP(S) or whose response has status 0 (no response) are skipped.
+    Entries whose URL is not HTTP(S) are skipped. Entries without a response (see
+    :func:`is_failed`) count only as failed requests: no bytes, addresses or TLS details.
 
     Parameters
     ----------
@@ -192,6 +257,7 @@ def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
         One summary per host, the most bytes first, then by host name.
     """
     requests: dict[str, int] = {}
+    failed: dict[str, int] = {}
     sizes: dict[str, int] = {}
     ips: dict[str, set[str]] = {}
     tls: dict[str, TlsDetails] = {}
@@ -199,13 +265,17 @@ def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
         parts = urlsplit(entry.get("request", {}).get("url", ""))
         if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
             continue
-        if not entry.get("response", {}).get("status"):
-            continue
         host = parts.hostname
-        requests[host] = requests.get(host, 0) + 1
-        sizes[host] = sizes.get(host, 0) + entry_bytes(entry)
-        address = server_ip(entry)
+        requests.setdefault(host, 0)
+        failed.setdefault(host, 0)
+        sizes.setdefault(host, 0)
         ips.setdefault(host, set())
+        if is_failed(entry):
+            failed[host] += 1
+            continue
+        requests[host] += 1
+        sizes[host] += entry_bytes(entry)
+        address = server_ip(entry)
         if address is not None:
             ips[host].add(address)
         details = tls_details(entry)
@@ -215,6 +285,7 @@ def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
         HostSummary(
             host=host,
             requests=count,
+            failed_requests=failed[host],
             transfer_bytes=sizes[host],
             server_ips=tuple(sorted(ips[host], key=_address_order)),
             tls=tls.get(host),

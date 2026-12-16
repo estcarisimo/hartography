@@ -85,8 +85,12 @@ def test_without_verbose_no_debug_messages(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.stdout.splitlines()[1:] == ["chromium 1.2.3.4", "/opt/chrome"]
 
 
-def _fake_capture(har: Mapping[str, object]) -> Callable[..., CaptureResult]:
+def _fake_capture(
+    har: Mapping[str, object], seen: dict[str, object] | None = None
+) -> Callable[..., CaptureResult]:
     def run(url: str, har_path: Path, **options: object) -> CaptureResult:
+        if seen is not None:
+            seen.update(options)
         har_path.write_text(json.dumps(har))
         return CaptureResult(
             url=url,
@@ -125,7 +129,7 @@ def test_capture_writes_har_and_summary(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert result.exit_code == 0, result.output
     lines = result.stdout.splitlines()
     assert lines[0] == "https://www.example.test/ -> https://www.example.test/"
-    assert lines[1] == "chromium 1.2.3.4, 2 hosts, 2 requests, 4600 bytes"
+    assert lines[1] == "chromium 1.2.3.4, 2 hosts, 2 requests, 0 failed, 4600 bytes"
     assert lines[3].startswith("HOST")
     assert lines[4].startswith("cdn.example.test")
     assert lines[-2] == f"HAR:     {out / 'www.example.test.har'}"
@@ -184,3 +188,39 @@ def test_capture_end_to_end(http_site: str, tmp_path: Path) -> None:
     summary = json.loads(next(tmp_path.glob("localhost_*.summary.json")).read_text())
     assert summary["hosts"][0]["host"] == "localhost"
     assert summary["hosts"][0]["server_ips"] == ["127.0.0.1"]
+
+
+@pytest.mark.behaviour
+def test_capture_passes_its_options_through(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR, seen))
+    defaults = runner.invoke(app, ["capture", "a.example.test", "-o", str(tmp_path)])
+    assert defaults.exit_code == 0, defaults.output
+    assert seen == {"timeout": 30.0, "settle": 2.0, "ignore_https_errors": False}
+    seen.clear()
+    result = runner.invoke(
+        app,
+        [
+            "capture",
+            "b.example.test",
+            "-o",
+            str(tmp_path),
+            "--timeout",
+            "60",
+            "--settle",
+            "5",
+            "--ignore-https-errors",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen == {"timeout": 60.0, "settle": 5.0, "ignore_https_errors": True}
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("url", ["example.test:abc", "example.test:99999"])
+def test_capture_rejects_a_bad_port(url: str, tmp_path: Path) -> None:
+    result = runner.invoke(app, ["capture", url, "-o", str(tmp_path)])
+    assert result.exit_code == 2
+    assert "invalid port" in result.stderr

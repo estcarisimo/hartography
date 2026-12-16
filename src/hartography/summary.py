@@ -56,8 +56,9 @@ def _host_record(host: HostSummary) -> dict[str, Any]:
     record = asdict(host)
     record["server_ips"] = list(host.server_ips)
     if host.tls is not None:
-        record["tls"]["valid_from"] = host.tls.valid_from.isoformat()
-        record["tls"]["valid_to"] = host.tls.valid_to.isoformat()
+        for key in ("valid_from", "valid_to"):
+            moment = getattr(host.tls, key)
+            record["tls"][key] = moment.isoformat() if moment is not None else None
     return record
 
 
@@ -85,15 +86,16 @@ def format_table(hosts: list[HostSummary]) -> str:
     Returns
     -------
     str
-        Columns HOST, IPS, REQUESTS, BYTES, TLS and ISSUER, separated by two spaces. A host
-        with several IP addresses shows the first and how many more there are.
+        Columns HOST, IPS, REQUESTS, FAILED, BYTES, TLS and ISSUER, separated by two spaces.
+        A host with several IP addresses shows the first and how many more there are.
     """
-    header = ("HOST", "IPS", "REQUESTS", "BYTES", "TLS", "ISSUER")
+    header = ("HOST", "IPS", "REQUESTS", "FAILED", "BYTES", "TLS", "ISSUER")
     rows = [header] + [
         (
             host.host,
             _ips_cell(host.server_ips),
             str(host.requests),
+            str(host.failed_requests),
             str(host.transfer_bytes),
             host.tls.protocol if host.tls else "-",
             host.tls.issuer if host.tls and host.tls.issuer else "-",
@@ -101,7 +103,7 @@ def format_table(hosts: list[HostSummary]) -> str:
         for host in hosts
     ]
     widths = [max(len(row[column]) for row in rows) for column in range(len(header))]
-    numeric = {2, 3}
+    numeric = {2, 3, 4}
     return "\n".join(
         "  ".join(
             cell.rjust(widths[column]) if column in numeric else cell.ljust(widths[column])

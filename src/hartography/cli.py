@@ -189,11 +189,12 @@ def capture_command(
     hosts = summarize(load_har(har_path)["log"]["entries"])
     write_summary(build_summary(result, hosts), summary_path)
     total_requests = sum(host.requests for host in hosts)
+    total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
     typer.echo(f"{result.url} -> {result.final_url}")
     typer.echo(
         f"chromium {result.browser_version}, {len(hosts)} hosts, "
-        f"{total_requests} requests, {total_bytes} bytes"
+        f"{total_requests} requests, {total_failed} failed, {total_bytes} bytes"
     )
     typer.echo("")
     typer.echo(format_table(hosts))

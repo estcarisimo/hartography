@@ -8,9 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 ### Added
 
 - `hartography capture URL`: loads the page in headless Chromium and writes `<host>.har` (no
-  response bodies) and `<host>.summary.json` with, per host, requests, bytes, server IP
-  addresses and TLS version, subject, issuer and validity. Prints the same as a table. Options
-  `--output-dir`, `--timeout`, `--settle`, `--ignore-https-errors` and `--force`.
+  response bodies) and `<host>.summary.json` with, per host, requests, failed requests, bytes,
+  server IP addresses and the TLS protocol (a TLS version, or QUIC for HTTP/3), subject, issuer
+  and validity. Fields the browser did not report are `null`. Requests that never got a response
+  count as failed and add nothing else. Prints the same as a table. Options `--output-dir`,
+  `--timeout`, `--settle`, `--ignore-https-errors` and `--force`. URLs with a user name or
+  password, or an invalid port, are refused, and a failed capture deletes its partial HAR.
 - The container image has a `/out` directory owned by `pwuser` for captures.
 - CI builds the image with the runner's own Docker daemon, so the build pulls nothing from
   Docker Hub and its rate limit cannot fail the `docker` job.

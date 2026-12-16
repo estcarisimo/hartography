@@ -8,6 +8,7 @@ import pytest
 from hartography.har import (
     TlsDetails,
     entry_bytes,
+    is_failed,
     load_har,
     server_ip,
     summarize,
@@ -19,12 +20,15 @@ def entry(
     url: str,
     *,
     status: int = 200,
+    failure: str | None = None,
     transfer: int | None = None,
     body: int | None = None,
     ip: str | None = None,
     security: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     response: dict[str, Any] = {"status": status}
+    if failure is not None:
+        response["_failureText"] = failure
     if transfer is not None:
         response["_transferSize"] = transfer
     if body is not None:
@@ -86,6 +90,33 @@ def test_tls_details_parses_playwright_security_details() -> None:
 
 
 @pytest.mark.behaviour
+def test_tls_details_keeps_missing_fields_as_none() -> None:
+    details = tls_details(entry("https://a.test/", security={"protocol": "QUIC", "validTo": 0}))
+    assert details == TlsDetails("QUIC", None, None, None, None)
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("status", "failure", "expected"),
+    [
+        (200, None, False),
+        (304, None, False),
+        (-1, None, True),
+        (0, None, True),
+        (-1, "net::ERR_ABORTED", True),
+        (200, "net::ERR_ABORTED", True),
+    ],
+)
+def test_is_failed(status: int, failure: str | None, expected: bool) -> None:
+    assert is_failed(entry("https://a.test/", status=status, failure=failure)) is expected
+
+
+@pytest.mark.behaviour
+def test_is_failed_without_a_status() -> None:
+    assert is_failed({"request": {"url": "https://a.test/"}, "response": {}})
+
+
+@pytest.mark.behaviour
 def test_tls_details_is_none_without_security_details() -> None:
     assert tls_details(entry("http://a.test/")) is None
     assert tls_details(entry("https://a.test/", security={"protocol": ""})) is None
@@ -100,7 +131,16 @@ def test_summarize_matches_a_hand_count() -> None:
         entry("https://CDN.example.test/lib.js", transfer=5000, ip="198.51.100.7"),
         entry("https://cdn.example.test/font.woff2", transfer=2500, ip="198.51.100.7"),
         entry("http://plain.example.test/pixel.gif", body=43),
-        entry("https://www.example.test/blocked.js", status=0, transfer=999),
+        entry(
+            "https://www.example.test/blocked.js",
+            status=-1,
+            failure="net::ERR_ABORTED",
+            transfer=999,
+            ip="192.0.2.99",
+            security={**SECURITY, "issuer": "Never Seen CA"},
+        ),
+        entry("https://ads.example.test/t.js", status=-1, failure="net::ERR_NAME_NOT_RESOLVED"),
+        entry("https://ads.example.test/u.js", status=-1),
         entry("data:image/png;base64,AAAA", body=4),
         entry("chrome-extension://abc/x.js", body=4),
     ]
@@ -109,14 +149,17 @@ def test_summarize_matches_a_hand_count() -> None:
         "cdn.example.test",
         "www.example.test",
         "plain.example.test",
+        "ads.example.test",
     ]
-    cdn, www, plain = hosts
-    assert (cdn.requests, cdn.transfer_bytes, cdn.server_ips) == (2, 7500, ("198.51.100.7",))
-    assert (www.requests, www.transfer_bytes) == (3, 1500)
+    cdn, www, plain, ads = hosts
+    assert (cdn.requests, cdn.failed_requests, cdn.transfer_bytes) == (2, 0, 7500)
+    assert cdn.server_ips == ("198.51.100.7",)
+    assert (www.requests, www.failed_requests, www.transfer_bytes) == (3, 1, 1500)
     assert www.server_ips == ("192.0.2.10", "192.0.2.11", "2001:db8::1")
     assert www.tls is not None and www.tls.issuer == "Example Test CA"
     assert cdn.tls is None
     assert (plain.requests, plain.transfer_bytes, plain.server_ips, plain.tls) == (1, 43, (), None)
+    assert (ads.requests, ads.failed_requests, ads.transfer_bytes, ads.server_ips) == (0, 2, 0, ())
 
 
 @pytest.mark.behaviour

@@ -16,9 +16,10 @@ TLS = TlsDetails(
     valid_to=datetime(2026, 4, 1, tzinfo=UTC),
 )
 HOSTS = [
-    HostSummary("cdn.example.test", 2, 7500, ("198.51.100.7", "2001:db8::7"), None),
-    HostSummary("www.example.test", 3, 1500, ("192.0.2.10",), TLS),
-    HostSummary("plain.example.test", 1, 43, (), None),
+    HostSummary("cdn.example.test", 2, 0, 7500, ("198.51.100.7", "2001:db8::7"), None),
+    HostSummary("www.example.test", 3, 1, 1500, ("192.0.2.10",), TLS),
+    HostSummary("plain.example.test", 1, 0, 43, (), None),
+    HostSummary("ads.example.test", 0, 4, 0, (), None),
 ]
 RESULT = CaptureResult(
     url="https://www.example.test/",
@@ -44,6 +45,7 @@ def test_build_summary() -> None:
     assert summary["hosts"][0] == {
         "host": "cdn.example.test",
         "requests": 2,
+        "failed_requests": 0,
         "transfer_bytes": 7500,
         "server_ips": ["198.51.100.7", "2001:db8::7"],
         "tls": None,
@@ -69,8 +71,24 @@ def test_write_summary_round_trips_as_json(tmp_path: Path) -> None:
 @pytest.mark.behaviour
 def test_format_table() -> None:
     assert format_table(HOSTS).splitlines() == [
-        "HOST                IPS              REQUESTS  BYTES  TLS      ISSUER",
-        "cdn.example.test    198.51.100.7 +1         2   7500  -        -",
-        "www.example.test    192.0.2.10              3   1500  TLS 1.3  Example Test CA",
-        "plain.example.test  -                       1     43  -        -",
+        "HOST                IPS              REQUESTS  FAILED  BYTES  TLS      ISSUER",
+        "cdn.example.test    198.51.100.7 +1         2       0   7500  -        -",
+        "www.example.test    192.0.2.10              3       1   1500  TLS 1.3  Example Test CA",
+        "plain.example.test  -                       1       0     43  -        -",
+        "ads.example.test    -                       0       4      0  -        -",
     ]
+
+
+@pytest.mark.behaviour
+def test_build_summary_keeps_missing_tls_fields_as_null() -> None:
+    partial = TlsDetails("QUIC", None, None, None, None)
+    host = HostSummary("h3.example.test", 1, 0, 10, ("192.0.2.1",), partial)
+    (record,) = build_summary(RESULT, [host])["hosts"]
+    assert record["tls"] == {
+        "protocol": "QUIC",
+        "subject": None,
+        "issuer": None,
+        "valid_from": None,
+        "valid_to": None,
+    }
+    assert format_table([host]).splitlines()[1].endswith("QUIC  -")

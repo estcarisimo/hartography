@@ -18,8 +18,9 @@ of the private `where-is-hosted` prototype ("Dominico").
 - 📼 **HAR capture**: `hartography capture` loads a page in headless Chromium and writes its HAR
   with the server IP address of every request and the TLS details of every HTTPS response.
   Response bodies are left out; their sizes are kept.
-- 🧾 **Per-host summary**: requests, bytes, server IPs, TLS version and certificate issuer per
-  host, as a table on the terminal and as JSON next to the HAR.
+- 🧾 **Per-host summary**: requests, failed requests, bytes, server IPs, TLS protocol (a TLS
+  version, or QUIC for HTTP/3) and certificate issuer per host, as a table on the terminal and
+  as JSON next to the HAR. Requests that never got a response count as failed only.
 - 🩺 **Doctor command**: `hartography doctor` launches headless Chromium and prints its
   version and executable, so a new host can be checked in one command.
 
@@ -53,15 +54,16 @@ uv run hartography capture example.com -o out
 # Keep recording for 5 s after the load event, wait up to 60 s for it
 uv run hartography capture https://www.example.com/ -o out --settle 5 --timeout 60
 
-# Capture a site whose certificate Chromium rejects (expired, self-signed)
-uv run hartography capture https://expired.example/ -o out --ignore-https-errors
-
 # Overwrite an earlier capture of the same host
 uv run hartography capture example.com -o out --force
 
 # Debug logging on stderr
 uv run hartography -v doctor
 ```
+
+Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
+name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
+TLS details still show who signed the certificate. A failed capture leaves no HAR behind.
 
 ### 🐳 Docker Usage
 
