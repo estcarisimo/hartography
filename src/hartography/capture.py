@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from playwright.sync_api import BrowserContext, Error, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Error, sync_playwright
 
 from hartography.browser import launch_chromium
 
@@ -132,32 +132,54 @@ def capture(
     partial = har_path.with_name(f"{har_path.name}.partial")
     with sync_playwright() as playwright:
         browser = launch_chromium(playwright)
+        browser_version = browser.version
         try:
-            final_url = _record(
-                browser.new_context(
+            try:
+                context = browser.new_context(
                     record_har_path=partial,
                     record_har_mode="full",
                     record_har_content="omit",
                     ignore_https_errors=ignore_https_errors,
-                ),
-                url,
-                timeout=timeout,
-                settle=settle,
-            )
+                )
+            except Error as error:
+                raise CaptureError(
+                    f"could not open a browser for {url}: {error.message}"
+                ) from error
+            final_url = _record(context, url, timeout=timeout, settle=settle)
         except CaptureError:
             partial.unlink(missing_ok=True)
             raise
-        else:
-            partial.replace(har_path)
-            return CaptureResult(
-                url=url,
-                final_url=final_url,
-                browser_version=browser.version,
-                started_at=started_at,
-                har_path=har_path,
-            )
         finally:
-            browser.close()
+            _close_browser(browser)
+    try:
+        partial.replace(har_path)
+    except OSError as error:
+        partial.unlink(missing_ok=True)
+        raise CaptureError(f"could not write the HAR to {har_path}: {error}") from error
+    return CaptureResult(
+        url=url,
+        final_url=final_url,
+        browser_version=browser_version,
+        started_at=started_at,
+        har_path=har_path,
+    )
+
+
+def _close_browser(browser: Browser) -> None:
+    """Close ``browser``, logging instead of raising if that fails.
+
+    The HAR is complete once its context is closed, so a failure here does not change the
+    outcome of the capture.
+
+    Parameters
+    ----------
+    browser : playwright.sync_api.Browser
+        The browser to close.
+    """
+    try:
+        browser.close()
+    except Error as error:
+        logger.warning("could not close the browser: %s", error.message)
 
 
 def _record(context: BrowserContext, url: str, *, timeout: float, settle: float) -> str:

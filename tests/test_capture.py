@@ -93,8 +93,10 @@ def test_capture_fails_on_a_closed_port(tmp_path: Path) -> None:
     assert not har_path.exists()
 
 
-def _fake_browser(monkeypatch: pytest.MonkeyPatch, context: FakeContext) -> FakeBrowser:
-    browser = FakeBrowser(context)
+def _fake_browser(
+    monkeypatch: pytest.MonkeyPatch, context: FakeContext, **options: str
+) -> FakeBrowser:
+    browser = FakeBrowser(context, **options)
     monkeypatch.setattr("hartography.capture.sync_playwright", fake_playwright)
     monkeypatch.setattr("hartography.capture.launch_chromium", lambda _: browser)
     return browser
@@ -159,3 +161,52 @@ def test_a_failed_close_after_a_good_load_fails_the_capture(
     with pytest.raises(CaptureError, match="could not write the HAR .*disk full"):
         capture("https://example.com/", tmp_path / "page.har", settle=0)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_a_har_that_cannot_be_moved_into_place_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fake_browser(monkeypatch, FakeContext())
+    har_path = tmp_path / "page.har"
+    har_path.mkdir()
+    with pytest.raises(CaptureError, match="could not write the HAR to"):
+        capture("https://example.com/", har_path, settle=0)
+    assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
+    assert har_path.is_dir()
+
+
+@pytest.mark.behaviour
+def test_a_context_that_cannot_open_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = _fake_browser(monkeypatch, FakeContext(), context_error="out of memory")
+    with pytest.raises(CaptureError, match="could not open a browser .*out of memory"):
+        capture("https://example.com/", tmp_path / "page.har", settle=0)
+    assert list(tmp_path.iterdir()) == []
+    assert browser.closed
+
+
+@pytest.mark.behaviour
+def test_a_browser_that_fails_to_close_keeps_the_load_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    context = FakeContext(goto_error="net::ERR_CONNECTION_REFUSED")
+    _fake_browser(monkeypatch, context, close_error="browser close failed")
+    monkeypatch.setattr(logging.getLogger("hartography"), "propagate", True)
+    caplog.set_level(logging.WARNING, logger="hartography")
+    with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
+        capture("https://example.com/", tmp_path / "page.har", settle=0)
+    assert "browser close failed" in caplog.text
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_a_browser_that_fails_to_close_after_a_good_capture_is_only_logged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fake_browser(monkeypatch, FakeContext(), close_error="browser close failed")
+    har_path = tmp_path / "page.har"
+    result = capture("https://example.com/", har_path, settle=0)
+    assert result.browser_version == "1.2.3.4"
+    assert load_har(har_path) == {"log": {"entries": []}}

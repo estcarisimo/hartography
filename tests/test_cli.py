@@ -266,3 +266,16 @@ def test_capture_totals_use_the_singular_for_one(
     result = runner.invoke(app, ["capture", "a.example.test", "-o", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert result.stdout.splitlines()[1] == f"chromium 1.2.3.4, {expected}"
+
+
+@pytest.mark.behaviour
+def test_capture_reports_a_missing_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def missing(_: object) -> None:
+        raise BrowserUnavailableError("Chromium is not installed")
+
+    monkeypatch.setattr("hartography.capture.sync_playwright", fake_playwright)
+    monkeypatch.setattr("hartography.capture.launch_chromium", missing)
+    result = runner.invoke(app, ["capture", "example.com", "-o", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "Chromium is not installed" in result.stderr
+    assert list(tmp_path.iterdir()) == []

@@ -62,18 +62,30 @@ class FakeBrowser:
 
     version = "1.2.3.4"
 
-    def __init__(self, context: FakeContext) -> None:
+    def __init__(
+        self,
+        context: FakeContext,
+        *,
+        context_error: str | None = None,
+        close_error: str | None = None,
+    ) -> None:
         self.context = context
+        self.context_error = context_error
+        self.close_error = close_error
         self.closed = False
 
     def new_context(self, *, record_har_path: Path, **_: Any) -> FakeContext:
         """Return the prepared context, recording to ``record_har_path``."""
+        if self.context_error is not None:
+            raise Error(self.context_error)
         self.context.har_path = Path(record_har_path)
         return self.context
 
     def close(self) -> None:
-        """Close the browser."""
+        """Close the browser, then raise the configured error if any."""
         self.closed = True
+        if self.close_error is not None:
+            raise Error(self.close_error)
 
 
 @contextmanager
