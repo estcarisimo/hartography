@@ -1,0 +1,36 @@
+# Security Policy
+
+## Scope
+
+In scope: the `hartography` CLI and package, the Dockerfile and the GitHub Actions workflows.
+Vulnerabilities in Chromium or Playwright belong to their upstream projects; this project
+tracks them by moving its Playwright pin and base image.
+
+## Supported versions
+
+Only `main`. There are no releases yet and no maintained older branches.
+
+## Reporting a vulnerability
+
+The repository is private, so GitHub's private vulnerability reporting is not available yet.
+Contact the maintainer listed in `.github/CODEOWNERS` through GitHub with the subject
+`[hartography security]`. Include what is affected, how to reproduce it, the impact, and whether
+it is already public. You will get an acknowledgment within 7 days and an assessment within 14.
+Please allow up to 90 days before public disclosure.
+
+When the repository becomes public, private vulnerability reporting will be enabled and this
+section will link to it.
+
+## What the tool does today
+
+- `hartography doctor` launches headless Chromium and closes it without opening any page.
+- It writes no files and sends no telemetry.
+
+## What is in place
+
+- `uv.lock` committed and enforced (`--locked`); `pip-audit` on the exported lockfile in CI;
+  Dependabot for uv, Docker and GitHub Actions; actions pinned to commit SHAs;
+  `permissions: contents: read` by default.
+- Container: official Playwright base image pinned by tag and digest, non-root user.
+- Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
+  (`.github/REVIEW.md`), CI green before merge.

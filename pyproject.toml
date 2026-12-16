@@ -1,0 +1,67 @@
+[project]
+name = "hartography"
+version = "0.1.0.dev0"
+description = "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Esteban Carisimo" }]
+keywords = ["har", "hosting", "cdn", "dns", "tls", "measurement", "playwright"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Internet :: WWW/HTTP",
+    "Topic :: System :: Networking :: Monitoring",
+    "Typing :: Typed",
+]
+dependencies = [
+    "playwright==1.66.0",
+    "typer>=0.15",
+]
+
+[project.scripts]
+hartography = "hartography.cli:app"
+
+[project.urls]
+Repository = "https://github.com/estcarisimo/hartography"
+Changelog = "https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pre-commit>=4.2",
+    "pytest>=8.3",
+    "pytest-cov>=6.1",
+    "ruff>=0.11",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --cov=hartography --cov-report=term-missing --cov-fail-under=90"
+markers = [
+    "math: compared against an independent computation of the same quantity",
+    "behaviour: pins the current behavior",
+]

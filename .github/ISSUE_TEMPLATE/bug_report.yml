@@ -1,0 +1,21 @@
+name: Bug report
+description: The CLI or the container does something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you ran, what you expected, and what you got. Include `hartography --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of hartography doctor
+      render: shell
+  - type: input
+    id: host
+    attributes:
+      label: Where it ran
+      placeholder: "e.g. Docker on Ubuntu 26.04 amd64, Raspberry Pi 5 arm64, macOS"

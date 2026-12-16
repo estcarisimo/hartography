@@ -1,0 +1,11 @@
+name: Feature request
+description: Propose a change to the capture, the analysis or the report
+labels: [enhancement]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should change, and what you would do with it.
+    validations:
+      required: true
