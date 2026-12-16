@@ -1,8 +1,10 @@
 import json
+import logging
 import socket
 from pathlib import Path
 
 import pytest
+from fakes import FakeBrowser, FakeContext, fake_playwright
 from sites import CA_NAME, LEAF_NAME
 
 from hartography.capture import CaptureError, capture, normalize_url
@@ -17,6 +19,7 @@ from hartography.har import load_har, summarize
         ("  example.com/path?q=1  ", "https://example.com/path?q=1"),
         ("HTTP://Example.com", "http://Example.com/"),
         ("https://example.com:8443/a", "https://example.com:8443/a"),
+        ("example.com/?next=http://x.test/", "https://example.com/?next=http://x.test/"),
     ],
 )
 def test_normalize_url(raw: str, expected: str) -> None:
@@ -88,3 +91,71 @@ def test_capture_fails_on_a_closed_port(tmp_path: Path) -> None:
     with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
         capture(f"http://127.0.0.1:{port}/", har_path, settle=0)
     assert not har_path.exists()
+
+
+def _fake_browser(monkeypatch: pytest.MonkeyPatch, context: FakeContext) -> FakeBrowser:
+    browser = FakeBrowser(context)
+    monkeypatch.setattr("hartography.capture.sync_playwright", fake_playwright)
+    monkeypatch.setattr("hartography.capture.launch_chromium", lambda _: browser)
+    return browser
+
+
+@pytest.mark.behaviour
+def test_capture_moves_the_finished_har_into_place(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = _fake_browser(monkeypatch, FakeContext())
+    har_path = tmp_path / "page.har"
+    result = capture("https://example.com/", har_path, settle=0)
+    assert result.final_url == "https://example.com/"
+    assert load_har(har_path) == {"log": {"entries": []}}
+    assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
+    assert browser.closed
+
+
+@pytest.mark.behaviour
+def test_a_failed_capture_keeps_an_earlier_har(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = _fake_browser(monkeypatch, FakeContext(goto_error="net::ERR_CONNECTION_REFUSED"))
+    har_path = tmp_path / "page.har"
+    har_path.write_text("old")
+    with pytest.raises(CaptureError, match="could not load .*ERR_CONNECTION_REFUSED"):
+        capture("https://example.com/", har_path, settle=0)
+    assert har_path.read_text() == "old"
+    assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
+    assert browser.closed and browser.context.closed
+
+
+@pytest.mark.behaviour
+def test_the_load_error_survives_a_failed_close(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    context = FakeContext(goto_error="net::ERR_CONNECTION_REFUSED", close_error="target closed")
+    _fake_browser(monkeypatch, context)
+    monkeypatch.setattr(logging.getLogger("hartography"), "propagate", True)
+    caplog.set_level(logging.WARNING, logger="hartography")
+    with pytest.raises(CaptureError, match="could not load .*ERR_CONNECTION_REFUSED"):
+        capture("https://example.com/", tmp_path / "page.har", settle=0)
+    assert "target closed" in caplog.text
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_a_browser_error_while_waiting_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fake_browser(monkeypatch, FakeContext(wait_error="target crashed"))
+    with pytest.raises(CaptureError, match="capture of .* failed: target crashed"):
+        capture("https://example.com/", tmp_path / "page.har", settle=0)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_a_failed_close_after_a_good_load_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _fake_browser(monkeypatch, FakeContext(close_error="disk full"))
+    with pytest.raises(CaptureError, match="could not write the HAR .*disk full"):
+        capture("https://example.com/", tmp_path / "page.har", settle=0)
+    assert list(tmp_path.iterdir()) == []

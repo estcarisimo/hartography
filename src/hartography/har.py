@@ -201,8 +201,10 @@ def _timestamp(value: object) -> datetime | None:
 def is_failed(entry: Mapping[str, Any]) -> bool:
     """Tell whether a HAR entry got no response.
 
-    Playwright starts every entry with status ``-1`` and adds ``_failureText`` when the
-    request fails, so a status of zero or less, or a failure text, means no response arrived.
+    Playwright starts every entry with status ``-1`` and sets the real status when the response
+    headers arrive, so a status of zero or less means no response arrived. A request that got
+    its response and was aborted later keeps its status and only gains ``_failureText``; it is
+    not counted as failed, since its server address and TLS details are known.
 
     Parameters
     ----------
@@ -212,15 +214,10 @@ def is_failed(entry: Mapping[str, Any]) -> bool:
     Returns
     -------
     bool
-        True when the request failed or never finished.
+        True when no response arrived.
     """
-    response = entry.get("response", {})
-    status = response.get("status")
-    return (
-        not isinstance(status, int)
-        or status <= 0
-        or bool(response.get("_failureText") or entry.get("_failureText"))
-    )
+    status = entry.get("response", {}).get("status")
+    return isinstance(status, bool) or not isinstance(status, int) or status <= 0
 
 
 def _address_order(address: str) -> tuple[int, int]:

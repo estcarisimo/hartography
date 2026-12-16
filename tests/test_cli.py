@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fakes import FakeBrowser, FakeContext, fake_playwright
 from typer.testing import CliRunner
 
 from hartography import __version__
@@ -224,3 +225,44 @@ def test_capture_rejects_a_bad_port(url: str, tmp_path: Path) -> None:
     result = runner.invoke(app, ["capture", url, "-o", str(tmp_path)])
     assert result.exit_code == 2
     assert "invalid port" in result.stderr
+
+
+@pytest.mark.behaviour
+def test_a_failed_forced_capture_keeps_the_earlier_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    browser = FakeBrowser(FakeContext(goto_error="net::ERR_CONNECTION_REFUSED"))
+    monkeypatch.setattr("hartography.capture.sync_playwright", fake_playwright)
+    monkeypatch.setattr("hartography.capture.launch_chromium", lambda _: browser)
+    (tmp_path / "example.com.har").write_text("old har")
+    (tmp_path / "example.com.summary.json").write_text("old summary")
+    result = runner.invoke(app, ["capture", "example.com", "-o", str(tmp_path), "--force"])
+    assert result.exit_code == 1
+    assert "ERR_CONNECTION_REFUSED" in result.stderr
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "example.com.har",
+        "example.com.summary.json",
+    ]
+    assert (tmp_path / "example.com.har").read_text() == "old har"
+    assert (tmp_path / "example.com.summary.json").read_text() == "old summary"
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("requests", "expected"),
+    [(1, "1 host, 1 request, 0 failed, 1 byte"), (0, "0 hosts, 0 requests, 0 failed, 0 bytes")],
+)
+def test_capture_totals_use_the_singular_for_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, requests: int, expected: str
+) -> None:
+    entries = [
+        {
+            "request": {"url": "https://a.example.test/"},
+            "response": {"status": 200, "_transferSize": 1},
+        }
+    ][:requests]
+    har = {"log": {"entries": entries}}
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(har))
+    result = runner.invoke(app, ["capture", "a.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines()[1] == f"chromium 1.2.3.4, {expected}"

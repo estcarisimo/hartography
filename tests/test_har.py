@@ -104,7 +104,7 @@ def test_tls_details_keeps_missing_fields_as_none() -> None:
         (-1, None, True),
         (0, None, True),
         (-1, "net::ERR_ABORTED", True),
-        (200, "net::ERR_ABORTED", True),
+        (200, "net::ERR_ABORTED", False),
     ],
 )
 def test_is_failed(status: int, failure: str | None, expected: bool) -> None:
@@ -140,6 +140,12 @@ def test_summarize_matches_a_hand_count() -> None:
             security={**SECURITY, "issuer": "Never Seen CA"},
         ),
         entry("https://ads.example.test/t.js", status=-1, failure="net::ERR_NAME_NOT_RESOLVED"),
+        entry(
+            "https://media.example.test/clip.mp4",
+            failure="net::ERR_ABORTED",
+            transfer=64,
+            ip="203.0.113.5",
+        ),
         entry("https://ads.example.test/u.js", status=-1),
         entry("data:image/png;base64,AAAA", body=4),
         entry("chrome-extension://abc/x.js", body=4),
@@ -148,10 +154,11 @@ def test_summarize_matches_a_hand_count() -> None:
     assert [host.host for host in hosts] == [
         "cdn.example.test",
         "www.example.test",
+        "media.example.test",
         "plain.example.test",
         "ads.example.test",
     ]
-    cdn, www, plain, ads = hosts
+    cdn, www, media, plain, ads = hosts
     assert (cdn.requests, cdn.failed_requests, cdn.transfer_bytes) == (2, 0, 7500)
     assert cdn.server_ips == ("198.51.100.7",)
     assert (www.requests, www.failed_requests, www.transfer_bytes) == (3, 1, 1500)
@@ -160,6 +167,8 @@ def test_summarize_matches_a_hand_count() -> None:
     assert cdn.tls is None
     assert (plain.requests, plain.transfer_bytes, plain.server_ips, plain.tls) == (1, 43, (), None)
     assert (ads.requests, ads.failed_requests, ads.transfer_bytes, ads.server_ips) == (0, 2, 0, ())
+    assert (media.requests, media.failed_requests, media.transfer_bytes) == (1, 0, 64)
+    assert media.server_ips == ("203.0.113.5",)
 
 
 @pytest.mark.behaviour

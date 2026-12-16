@@ -63,7 +63,8 @@ uv run hartography -v doctor
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
-TLS details still show who signed the certificate. A failed capture leaves no HAR behind.
+TLS details still show who signed the certificate. A failed capture writes
+no HAR and leaves an earlier capture of the same host as it was, even with `--force`.
 
 ### 🐳 Docker Usage
 

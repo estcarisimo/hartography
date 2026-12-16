@@ -193,8 +193,9 @@ def capture_command(
     total_bytes = sum(host.transfer_bytes for host in hosts)
     typer.echo(f"{result.url} -> {result.final_url}")
     typer.echo(
-        f"chromium {result.browser_version}, {len(hosts)} hosts, "
-        f"{total_requests} requests, {total_failed} failed, {total_bytes} bytes"
+        f"chromium {result.browser_version}, {_count(len(hosts), 'host')}, "
+        f"{_count(total_requests, 'request')}, {total_failed} failed, "
+        f"{_count(total_bytes, 'byte')}"
     )
     typer.echo("")
     typer.echo(format_table(hosts))
@@ -219,3 +220,21 @@ def _file_stem(url: str) -> str:
     parts = urlsplit(url)
     host = parts.hostname or "page"
     return f"{host}_{parts.port}" if parts.port else host
+
+
+def _count(number: int, noun: str) -> str:
+    """Write ``number`` with ``noun`` in the singular or the plural.
+
+    Parameters
+    ----------
+    number : int
+        How many.
+    noun : str
+        Singular noun that takes an ``s`` in the plural.
+
+    Returns
+    -------
+    str
+        For example ``"1 host"`` or ``"2 hosts"``.
+    """
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"

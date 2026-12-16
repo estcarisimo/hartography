@@ -1,6 +1,7 @@
 """Load a page in Chromium and record its HAR."""
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +14,7 @@ from hartography.browser import launch_chromium
 logger = logging.getLogger(__name__)
 
 SCHEMES = frozenset({"http", "https"})
+SCHEME_PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 
 
 class CaptureError(RuntimeError):
@@ -66,7 +68,7 @@ def normalize_url(raw: str) -> str:
         user name or password (which would end up in the HAR and the summary).
     """
     text = raw.strip()
-    if "://" not in text:
+    if not SCHEME_PREFIX.match(text):
         text = f"https://{text}"
     parts = urlsplit(text)
     if parts.scheme.lower() not in SCHEMES:
@@ -122,16 +124,18 @@ def capture(
     hartography.browser.BrowserUnavailableError
         If Chromium cannot be launched.
     CaptureError
-        If the page does not load within ``timeout`` or the HAR cannot be written. No HAR is
-        left behind in that case.
+        If the page does not load within ``timeout`` or the HAR cannot be written. The HAR is
+        recorded to ``<name>.partial`` next to ``har_path`` and moved onto ``har_path`` only
+        when the capture succeeds, so a failed capture leaves any earlier file untouched.
     """
     started_at = datetime.now(tz=UTC)
+    partial = har_path.with_name(f"{har_path.name}.partial")
     with sync_playwright() as playwright:
         browser = launch_chromium(playwright)
         try:
             final_url = _record(
                 browser.new_context(
-                    record_har_path=har_path,
+                    record_har_path=partial,
                     record_har_mode="full",
                     record_har_content="omit",
                     ignore_https_errors=ignore_https_errors,
@@ -141,9 +145,10 @@ def capture(
                 settle=settle,
             )
         except CaptureError:
-            har_path.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
             raise
         else:
+            partial.replace(har_path)
             return CaptureResult(
                 url=url,
                 final_url=final_url,
@@ -182,6 +187,42 @@ def _record(context: BrowserContext, url: str, *, timeout: float, settle: float)
         If the page does not load or the HAR cannot be written.
     """
     try:
+        final_url = _load(context, url, timeout=timeout, settle=settle)
+    except CaptureError:
+        _discard(context, url)
+        raise
+    try:
+        context.close()
+    except Error as error:
+        raise CaptureError(f"could not write the HAR for {url}: {error.message}") from error
+    return final_url
+
+
+def _load(context: BrowserContext, url: str, *, timeout: float, settle: float) -> str:
+    """Open a page in ``context``, load ``url`` and wait ``settle`` seconds.
+
+    Parameters
+    ----------
+    context : playwright.sync_api.BrowserContext
+        The recording context.
+    url : str
+        Absolute HTTP(S) URL to load.
+    timeout : float
+        Seconds to wait for the page's ``load`` event.
+    settle : float
+        Seconds to keep recording after ``load``.
+
+    Returns
+    -------
+    str
+        URL of the page after redirects.
+
+    Raises
+    ------
+    CaptureError
+        If the page does not load or the browser fails while recording.
+    """
+    try:
         page = context.new_page()
         logger.debug("loading %s", url)
         try:
@@ -189,12 +230,24 @@ def _record(context: BrowserContext, url: str, *, timeout: float, settle: float)
         except Error as error:
             raise CaptureError(f"could not load {url}: {error.message}") from error
         page.wait_for_timeout(settle * 1000)
-        final_url = page.url
+        return page.url
     except Error as error:
         raise CaptureError(f"capture of {url} failed: {error.message}") from error
-    finally:
-        try:
-            context.close()
-        except Error as error:
-            raise CaptureError(f"could not write the HAR for {url}: {error.message}") from error
-    return final_url
+
+
+def _discard(context: BrowserContext, url: str) -> None:
+    """Close ``context`` after a failed capture without hiding why the capture failed.
+
+    Parameters
+    ----------
+    context : playwright.sync_api.BrowserContext
+        The recording context.
+    url : str
+        URL whose capture failed, for the log message.
+    """
+    try:
+        context.close()
+    except Error as error:
+        logger.warning(
+            "could not close the browser after the failed capture of %s: %s", url, error.message
+        )
