@@ -138,8 +138,7 @@ Summary: /out/example.com.summary.json
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version. Other
-runs against the same site showed `TLS 1.3`, since Chromium tries HTTP/3 only once it has
-learned the site offers it.
+CI runs against the same site showed `TLS 1.3`: Chromium does not use HTTP/3 on every run.
 
 ## 🤝 Contributing
 
