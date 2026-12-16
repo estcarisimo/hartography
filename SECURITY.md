@@ -26,8 +26,9 @@ section will link to it.
 - `hartography doctor` launches headless Chromium and closes it without opening any page.
 - `hartography capture` loads the URL it is given in a fresh browser profile and writes a HAR
   and a JSON summary into the output directory. Playwright starts Chromium without its own
-  sandbox by default, so the container is the boundary: run captures of untrusted sites there. It overwrites files only with `--force`. `--ignore-https-errors` turns off
-  certificate checks for that one page load.
+  sandbox by default, so the container is the boundary: run captures of untrusted sites there.
+  It overwrites files only with `--force`. `--ignore-https-errors` turns off certificate checks
+  for that one page load.
 - It sends no telemetry.
 
 ## What is in place
@@ -35,6 +36,12 @@ section will link to it.
 - `uv.lock` committed and enforced (`--locked`); `pip-audit` on the exported lockfile in CI;
   Dependabot for uv, Docker and GitHub Actions; actions pinned to commit SHAs;
   `permissions: contents: read` by default.
+- CodeQL code scanning for Python (`.github/workflows/codeql.yml`) on pull requests, pushes to
+  `main` and a weekly schedule. It runs once the repository is public: code scanning on a
+  private repository needs GitHub Code Security, so the job is skipped while it is private.
+- To turn on in the repository settings (an owner's step): Dependabot alerts and security
+  updates, secret scanning with push protection, and, when the repository is public, private
+  vulnerability reporting.
 - Container: official Playwright base image pinned by tag and digest, non-root user.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.
