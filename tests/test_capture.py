@@ -1,4 +1,5 @@
 import json
+import socket
 from pathlib import Path
 
 import pytest
@@ -70,5 +71,8 @@ def test_capture_refuses_an_untrusted_certificate(https_site: str, tmp_path: Pat
 
 @pytest.mark.behaviour
 def test_capture_fails_on_a_closed_port(tmp_path: Path) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
     with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
-        capture("http://127.0.0.1:9/", tmp_path / "page.har", settle=0)
+        capture(f"http://127.0.0.1:{port}/", tmp_path / "page.har", settle=0)
