@@ -1,6 +1,7 @@
 """Command-line interface."""
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -8,10 +9,18 @@ from urllib.parse import urlsplit
 import typer
 
 from hartography import __version__
+from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserUnavailableError, inspect_chromium
 from hartography.capture import CaptureError, capture, normalize_url
 from hartography.har import load_har, summarize
-from hartography.summary import build_summary, format_table, write_summary
+from hartography.routing import RoutingData, default_cache_dir, load_routing
+from hartography.summary import (
+    build_summary,
+    format_shares,
+    format_sources,
+    format_table,
+    write_summary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +149,29 @@ def capture_command(
     force: Annotated[
         bool, typer.Option("--force", help="Overwrite existing output files.")
     ] = False,
+    no_routing: Annotated[
+        bool,
+        typer.Option("--no-routing", help="Do not look up AS numbers and organizations."),
+    ] = False,
+    routing_date: Annotated[
+        datetime | None,
+        typer.Option(
+            formats=["%Y-%m-%d"],
+            help="Use CAIDA's newest routing data on or before this day (default: the newest).",
+        ),
+    ] = None,
+    routing_offline: Annotated[
+        bool,
+        typer.Option("--routing-offline", help="Use only routing data that is already cached."),
+    ] = False,
+    cache_dir: Annotated[
+        Path | None,
+        typer.Option(
+            envvar="HARTOGRAPHY_CACHE_DIR",
+            file_okay=False,
+            help="Directory for CAIDA's routing data (default: ~/.cache/hartography).",
+        ),
+    ] = None,
 ) -> None:
     """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
 
@@ -157,19 +189,31 @@ def capture_command(
         Load the page even if Chromium rejects its certificate.
     force : bool
         Overwrite existing output files.
+    no_routing : bool
+        Do not look up AS numbers and organizations.
+    routing_date : datetime or None
+        Use the newest routing data on or before this day.
+    routing_offline : bool
+        Use only routing data that is already cached.
+    cache_dir : pathlib.Path or None
+        Directory for the routing data.
 
     Raises
     ------
     typer.BadParameter
-        If the URL is not HTTP(S).
+        If the URL is not HTTP(S), or ``--no-routing`` is combined with an option for the
+        routing data.
     typer.Exit
-        With code 1 when an output file exists without ``--force``, Chromium cannot be
-        launched or the page does not load.
+        With code 1 when an output file exists without ``--force``, the routing data cannot be
+        loaded, Chromium cannot be launched or the page does not load. The routing data is
+        loaded before the page, so a failed download never costs a finished capture.
     """
     try:
         target = normalize_url(url)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="URL") from error
+    if no_routing and (routing_date is not None or routing_offline):
+        raise typer.BadParameter("--no-routing excludes --routing-date and --routing-offline")
     stem = _file_stem(target)
     har_path = output_dir / f"{stem}.har"
     summary_path = output_dir / f"{stem}.summary.json"
@@ -177,6 +221,9 @@ def capture_command(
     if existing and not force:
         typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
         raise typer.Exit(code=1)
+    routing_data = (
+        None if no_routing else _load_routing(cache_dir, routing_date, offline=routing_offline)
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
         result = capture(
@@ -189,8 +236,10 @@ def capture_command(
     except (BrowserUnavailableError, CaptureError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1) from error
-    hosts = summarize(load_har(har_path)["log"]["entries"])
-    write_summary(build_summary(result, hosts), summary_path)
+    entries = load_har(har_path)["log"]["entries"]
+    hosts = summarize(entries)
+    routing = routing_data.report(entries) if routing_data else None
+    write_summary(build_summary(result, hosts, routing), summary_path)
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -201,10 +250,54 @@ def capture_command(
         f"{_count(total_bytes, 'byte')}"
     )
     typer.echo("")
-    typer.echo(format_table(hosts))
+    typer.echo(format_table(hosts, routing))
     typer.echo("")
+    if routing:
+        typer.echo(format_shares(routing.shares))
+        typer.echo("")
+        typer.echo(f"Routing: {format_sources(routing)}")
     typer.echo(f"HAR:     {har_path}")
     typer.echo(f"Summary: {summary_path}")
+
+
+def _load_routing(
+    cache_dir: Path | None, routing_date: datetime | None, *, offline: bool
+) -> RoutingData:
+    """Load the routing data, or exit with the reason and the ways around it.
+
+    Parameters
+    ----------
+    cache_dir : pathlib.Path or None
+        Cache directory, or ``None`` for the default one.
+    routing_date : datetime or None
+        Use the newest data on or before this day.
+    offline : bool
+        Use only what is in the cache.
+
+    Returns
+    -------
+    RoutingData
+        The loaded data.
+
+    Raises
+    ------
+    typer.Exit
+        With code 1 when the data cannot be loaded.
+    """
+    try:
+        return load_routing(
+            cache_dir or default_cache_dir(),
+            day=routing_date.date() if routing_date else None,
+            offline=offline,
+        )
+    except RoutingDataError as error:
+        typer.echo(str(error), err=True)
+        typer.echo(
+            "The page was not loaded. Pass --no-routing to capture it without AS numbers and "
+            "organizations.",
+            err=True,
+        )
+        raise typer.Exit(code=1) from error
 
 
 def _file_stem(url: str) -> str:

@@ -2,11 +2,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from routing_data import synthetic_routing
 
 from hartography import __version__
+from hartography.as2org import Organization
 from hartography.capture import CaptureResult
 from hartography.har import HostSummary, TlsDetails
-from hartography.summary import build_summary, format_table, write_summary
+from hartography.routing import Attribution, AutonomousSystem, OrganizationShare, RoutingReport
+from hartography.summary import (
+    build_summary,
+    format_shares,
+    format_sources,
+    format_table,
+    write_summary,
+)
 
 TLS = TlsDetails(
     protocol="TLS 1.3",
@@ -41,6 +50,8 @@ def test_build_summary() -> None:
         "final_url": "https://www.example.test/home",
         "captured_at": "2026-12-16T21:00:00+00:00",
         "har": "www.example.test.har",
+        "routing": None,
+        "organizations": None,
     }
     assert summary["hosts"][0] == {
         "host": "cdn.example.test",
@@ -49,6 +60,7 @@ def test_build_summary() -> None:
         "transfer_bytes": 7500,
         "server_ips": ["198.51.100.7", "2001:db8::7"],
         "tls": None,
+        "addresses": None,
     }
     assert summary["hosts"][1]["tls"] == {
         "protocol": "TLS 1.3",
@@ -92,3 +104,154 @@ def test_build_summary_keeps_missing_tls_fields_as_null() -> None:
         "valid_to": None,
     }
     assert format_table([host]).splitlines()[1].endswith("QUIC  -")
+
+
+ROUTED_HOSTS = [
+    HostSummary("www.example.test", 3, 0, 900, ("192.0.2.10", "192.0.2.200"), TLS),
+    HostSummary("moas.example.test", 1, 0, 100, ("203.0.113.5",), None),
+    HostSummary("local.example.test", 1, 0, 0, ("127.0.0.1",), None),
+    HostSummary("ads.example.test", 0, 1, 0, (), None),
+]
+
+
+def _entry(host: str, ip: str, size: int) -> dict[str, object]:
+    return {
+        "request": {"url": f"https://{host}/"},
+        "response": {"status": 200, "_transferSize": size},
+        "serverIPAddress": ip,
+    }
+
+
+@pytest.fixture
+def routed(tmp_path: Path) -> RoutingReport:
+    return synthetic_routing(tmp_path).report(
+        [
+            _entry("www.example.test", "192.0.2.10", 500),
+            _entry("www.example.test", "192.0.2.10", 100),
+            _entry("www.example.test", "192.0.2.200", 300),
+            _entry("moas.example.test", "203.0.113.5", 100),
+            _entry("local.example.test", "127.0.0.1", 0),
+        ]
+    )
+
+
+@pytest.mark.behaviour
+def test_build_summary_with_routing(routed: RoutingReport) -> None:
+    summary = build_summary(RESULT, ROUTED_HOSTS, routed)
+    assert summary["routing"] == routed.sources
+    assert summary["organizations"][0] == {
+        "attribution": "organization",
+        "organizations": [
+            {"org_id": "EXCDN-TEST", "name": "Example CDN, Inc.", "registration_country": "US"}
+        ],
+        "ases": [{"asn": 64496, "name": "EXAMPLE-CDN"}],
+        "requests": 2,
+        "transfer_bytes": 600,
+        "request_share": 0.4,
+        "byte_share": 0.6,
+    }
+    www, moas, local, ads = (host["addresses"] for host in summary["hosts"])
+    assert [(record["address"], record["ases"]) for record in www] == [
+        ("192.0.2.10", [{"asn": 64496, "name": "EXAMPLE-CDN"}]),
+        ("192.0.2.200", [{"asn": 64497, "name": None}]),
+    ]
+    assert moas == [
+        {
+            "address": "203.0.113.5",
+            "prefix": "203.0.113.0/25",
+            "origins": "64496_64500",
+            "ases": [{"asn": 64496, "name": "EXAMPLE-CDN"}, {"asn": 64500, "name": None}],
+            "organizations": [
+                {"org_id": "EXCDN-TEST", "name": "Example CDN, Inc.", "registration_country": "US"},
+                {
+                    "org_id": "EXHOST-TEST",
+                    "name": "Example Hosting S.A.",
+                    "registration_country": "AR",
+                },
+            ],
+            "asns_without_organization": [],
+        }
+    ]
+    assert (local[0]["prefix"], local[0]["ases"]) == (None, [])
+    assert ads == []
+
+
+@pytest.mark.behaviour
+def test_format_table_with_routing(routed: RoutingReport) -> None:
+    rows = [line.split("  ") for line in format_table(ROUTED_HOSTS, routed).splitlines()]
+    cells = [[cell.strip() for cell in row if cell.strip()][:4] for row in rows]
+    assert cells == [
+        ["HOST", "IPS", "AS", "ORGANIZATION"],
+        ["www.example.test", "192.0.2.10 +1", "AS64496 +1", "Example CDN, Inc. +1"],
+        [
+            "moas.example.test",
+            "203.0.113.5",
+            "AS64496_64500",
+            "Example CDN, Inc. / Example Hosting S.A.",
+        ],
+        ["local.example.test", "127.0.0.1", "unknown", "unknown (no covering prefix)"],
+        ["ads.example.test", "-", "-", "-"],
+    ]
+
+
+@pytest.mark.behaviour
+def test_format_shares(routed: RoutingReport) -> None:
+    rows = [
+        [cell.strip() for cell in line.split("  ") if cell.strip()]
+        for line in format_shares(routed.shares).splitlines()
+    ]
+    both = "Example CDN, Inc. / Example Hosting S.A."
+    assert rows == [
+        ["ORGANIZATION", "REGISTERED IN", "AS", "REQUESTS", "REQ %", "BYTES", "BYTES %"],
+        ["Example CDN, Inc.", "US", "AS64496 EXAMPLE-CDN", "2", "40.0", "600", "60.0"],
+        ["Example Hosting S.A.", "AR", "AS64497", "1", "20.0", "300", "30.0"],
+        [both, "US / AR", "AS64496 EXAMPLE-CDN +1", "1", "20.0", "100", "10.0"],
+        ["unknown (no covering prefix)", "-", "-", "1", "20.0", "0", "0.0"],
+    ]
+
+
+@pytest.mark.behaviour
+def test_format_shares_tells_organizations_with_one_name_apart() -> None:
+    shares = [
+        OrganizationShare(
+            Attribution.ORGANIZATION,
+            (Organization(org_id, name, None),),
+            (AutonomousSystem(asn, None),),
+            1,
+            10,
+            1 / 3,
+            1 / 3,
+        )
+        for org_id, name, asn in (("A-1", "Twin", 64496), ("A-2", "Twin", 64497), ("B", "B", 64498))
+    ]
+    names = [line.split("  ")[0] for line in format_shares(shares).splitlines()[1:]]
+    assert names == ["Twin [A-1]", "Twin [A-2]", "B"]
+
+
+@pytest.mark.behaviour
+def test_format_shares_without_bytes(tmp_path: Path) -> None:
+    report = synthetic_routing(tmp_path).report([_entry("a.test", "192.0.2.1", 0)])
+    assert format_shares(report.shares).splitlines()[1].split()[-3:] == ["100.0", "0", "-"]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("check", "note"),
+    [("ok", ""), ("failed", " (cached; could not check CAIDA for newer data)")],
+)
+def test_format_sources(check: str, note: str) -> None:
+    report = RoutingReport(
+        sources={
+            "prefix_to_as": [
+                {"family": "ipv4", "date": "2026-12-15"},
+                {"family": "ipv6", "date": "2026-12-14"},
+            ],
+            "as_to_organization": {"date": "2026-12-01"},
+            "update_check": {"prefix_to_as": "ok", "as_to_organization": check},
+        },
+        origins={},
+        shares=[],
+    )
+    assert format_sources(report) == (
+        "CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-14; CAIDA AS2Org 2026-12-01" + note
+    )

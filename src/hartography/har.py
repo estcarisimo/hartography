@@ -233,6 +233,23 @@ def _timestamp(value: object) -> datetime | None:
     return datetime.fromtimestamp(value, tz=UTC)
 
 
+def request_host(entry: Mapping[str, Any]) -> str | None:
+    """Return the host one HAR entry was sent to.
+
+    Parameters
+    ----------
+    entry : Mapping
+        One element of ``log.entries``.
+
+    Returns
+    -------
+    str or None
+        Lower-case host name, or ``None`` when the URL is not HTTP(S), such as ``data:``.
+    """
+    parts = urlsplit(entry.get("request", {}).get("url", ""))
+    return parts.hostname or None if parts.scheme in HTTP_SCHEMES else None
+
+
 def is_failed(entry: Mapping[str, Any]) -> bool:
     """Tell whether a HAR entry got no response.
 
@@ -294,10 +311,9 @@ def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
     ips: dict[str, set[str]] = {}
     tls: dict[str, TlsDetails] = {}
     for entry in entries:
-        parts = urlsplit(entry.get("request", {}).get("url", ""))
-        if parts.scheme not in HTTP_SCHEMES or not parts.hostname:
+        host = request_host(entry)
+        if host is None:
             continue
-        host = parts.hostname
         requests.setdefault(host, 0)
         failed.setdefault(host, 0)
         sizes.setdefault(host, 0)

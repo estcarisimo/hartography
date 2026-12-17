@@ -1,18 +1,35 @@
 """Turn a capture into a JSON summary and a terminal table."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from hartography import __version__
+from hartography.as2org import UpdateCheck
 from hartography.capture import CaptureResult
 from hartography.har import HostSummary
+from hartography.routing import (
+    AddressOrigin,
+    Attribution,
+    OrganizationShare,
+    RoutingReport,
+    attribute,
+)
 
 SCHEMA_VERSION = 1
 
+UNATTRIBUTED = {
+    Attribution.UNKNOWN_ORGANIZATION: "unknown (AS without organization)",
+    Attribution.NO_PREFIX: "unknown (no covering prefix)",
+    Attribution.NO_ADDRESS: "unknown (no server address)",
+}
 
-def build_summary(result: CaptureResult, hosts: list[HostSummary]) -> dict[str, Any]:
+
+def build_summary(
+    result: CaptureResult, hosts: list[HostSummary], routing: RoutingReport | None = None
+) -> dict[str, Any]:
     """Return the JSON-ready summary of one capture.
 
     Parameters
@@ -21,12 +38,15 @@ def build_summary(result: CaptureResult, hosts: list[HostSummary]) -> dict[str, 
         What the capture produced.
     hosts : list of HostSummary
         Per-host summary of the HAR.
+    routing : RoutingReport or None, default None
+        AS numbers and organizations, or ``None`` when they were not looked up.
 
     Returns
     -------
     dict
-        ``schema``, tool and browser versions, the URLs, the capture time, the HAR file name
-        and one record per host. Times are ISO 8601 in UTC.
+        ``schema``, tool and browser versions, the URLs, the capture time, the HAR file name,
+        the routing datasets, one record per organization and one record per host. Times are
+        ISO 8601 in UTC. Without ``routing``, the fields that depend on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -36,25 +56,75 @@ def build_summary(result: CaptureResult, hosts: list[HostSummary]) -> dict[str, 
         "final_url": result.final_url,
         "captured_at": result.started_at.isoformat(),
         "har": result.har_path.name,
-        "hosts": [_host_record(host) for host in hosts],
+        "routing": routing.sources if routing else None,
+        "organizations": [_share_record(share) for share in routing.shares] if routing else None,
+        "hosts": [_host_record(host, routing) for host in hosts],
     }
 
 
-def _host_record(host: HostSummary) -> dict[str, Any]:
+def _share_record(share: OrganizationShare) -> dict[str, Any]:
+    """Return one organization's share as a JSON-ready dict.
+
+    Parameters
+    ----------
+    share : OrganizationShare
+        The share to convert.
+
+    Returns
+    -------
+    dict
+        The share's fields.
+    """
+    record = asdict(share)
+    record["attribution"] = share.attribution.value
+    record["organizations"] = [asdict(organization) for organization in share.organizations]
+    record["ases"] = [asdict(system) for system in share.ases]
+    return record
+
+
+def _origin_record(origin: AddressOrigin) -> dict[str, Any]:
+    """Return one address with its origin as a JSON-ready dict.
+
+    Parameters
+    ----------
+    origin : AddressOrigin
+        The origin to convert.
+
+    Returns
+    -------
+    dict
+        The origin's fields.
+    """
+    record = asdict(origin)
+    record["ases"] = [asdict(system) for system in origin.ases]
+    record["organizations"] = [asdict(organization) for organization in origin.organizations]
+    record["asns_without_organization"] = list(origin.asns_without_organization)
+    return record
+
+
+def _host_record(host: HostSummary, routing: RoutingReport | None) -> dict[str, Any]:
     """Return one host as a JSON-ready dict.
 
     Parameters
     ----------
     host : HostSummary
         The host to convert.
+    routing : RoutingReport or None
+        Origins of the host's addresses, or ``None`` when they were not looked up.
 
     Returns
     -------
     dict
-        The host's fields, with TLS validity dates as ISO 8601 strings.
+        The host's fields, with TLS validity dates as ISO 8601 strings, and ``addresses``: the
+        origin of each server address.
     """
     record = asdict(host)
     record["server_ips"] = list(host.server_ips)
+    record["addresses"] = (
+        [_origin_record(routing.origins[address]) for address in host.server_ips]
+        if routing
+        else None
+    )
     if host.tls is not None:
         for key in ("valid_from", "valid_to"):
             moment = getattr(host.tls, key)
@@ -75,25 +145,31 @@ def write_summary(summary: dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def format_table(hosts: list[HostSummary]) -> str:
+def format_table(hosts: list[HostSummary], routing: RoutingReport | None = None) -> str:
     """Return the hosts as a plain-text table, one row per host.
 
     Parameters
     ----------
     hosts : list of HostSummary
         Per-host summary of the HAR.
+    routing : RoutingReport or None, default None
+        AS numbers and organizations, or ``None`` when they were not looked up.
 
     Returns
     -------
     str
-        Columns HOST, IPS, REQUESTS, FAILED, BYTES, TLS and ISSUER, separated by two spaces.
-        A host with several IP addresses shows the first and how many more there are.
+        Columns HOST, IPS, AS, ORGANIZATION, REQUESTS, FAILED, BYTES, TLS and ISSUER, separated
+        by two spaces; AS and ORGANIZATION only with ``routing``. A host with several addresses,
+        ASes or organizations shows the first and how many more there are, in the order of its
+        addresses.
     """
-    header = ("HOST", "IPS", "REQUESTS", "FAILED", "BYTES", "TLS", "ISSUER")
-    rows = [header] + [
+    origin_header = ("AS", "ORGANIZATION") if routing else ()
+    header = ("HOST", "IPS", *origin_header, "REQUESTS", "FAILED", "BYTES", "TLS", "ISSUER")
+    rows = [
         (
             host.host,
-            _ips_cell(host.server_ips),
+            _first_cell(host.server_ips),
+            *(_origin_cells(host, routing) if routing else ()),
             str(host.requests),
             str(host.failed_requests),
             str(host.transfer_bytes),
@@ -102,32 +178,196 @@ def format_table(hosts: list[HostSummary]) -> str:
         )
         for host in hosts
     ]
-    widths = [max(len(row[column]) for row in rows) for column in range(len(header))]
-    numeric = {2, 3, 4}
-    return "\n".join(
-        "  ".join(
-            cell.rjust(widths[column]) if column in numeric else cell.ljust(widths[column])
-            for column, cell in enumerate(row)
-        ).rstrip()
-        for row in rows
-    )
+    return _align(header, rows, numeric={"REQUESTS", "FAILED", "BYTES"})
 
 
-def _ips_cell(ips: tuple[str, ...]) -> str:
-    """Return the IPS column for one host.
+def format_shares(shares: list[OrganizationShare]) -> str:
+    """Return the share of each organization as a plain-text table.
 
     Parameters
     ----------
-    ips : tuple of str
-        The host's server IP addresses, sorted.
+    shares : list of OrganizationShare
+        Requests and bytes per organization.
 
     Returns
     -------
     str
-        ``"-"`` for none, the address for one, ``"<first> +N"`` for more.
+        Columns ORGANIZATION, REGISTERED IN, AS, REQUESTS, REQ %, BYTES and BYTES %, separated
+        by two spaces. REGISTERED IN is the country of registration, not where the servers are.
+        Organizations that share a name but not an AS2Org identifier show the identifier too.
     """
-    if not ips:
+    identifiers: dict[str, set[str]] = {}
+    for share in shares:
+        for organization in share.organizations:
+            identifiers.setdefault(organization.name, set()).add(organization.org_id)
+    header = ("ORGANIZATION", "REGISTERED IN", "AS", "REQUESTS", "REQ %", "BYTES", "BYTES %")
+    rows = [
+        (
+            _label(
+                share.attribution,
+                [
+                    organization.name
+                    if len(identifiers[organization.name]) == 1
+                    else f"{organization.name} [{organization.org_id}]"
+                    for organization in share.organizations
+                ],
+            ),
+            " / ".join(
+                organization.registration_country or "?" for organization in share.organizations
+            )
+            or "-",
+            _first_cell(
+                tuple(
+                    f"AS{system.asn} {system.name}" if system.name else f"AS{system.asn}"
+                    for system in share.ases
+                )
+            ),
+            str(share.requests),
+            _percent(share.request_share),
+            str(share.transfer_bytes),
+            _percent(share.byte_share),
+        )
+        for share in shares
+    ]
+    return _align(header, rows, numeric=set(header[3:]))
+
+
+def format_sources(routing: RoutingReport) -> str:
+    """Return the routing datasets in one line.
+
+    Parameters
+    ----------
+    routing : RoutingReport
+        The routing results.
+
+    Returns
+    -------
+    str
+        The dates of the prefix-to-AS snapshots and of the AS2Org release, and a note when
+        CAIDA could not be asked for newer ones.
+    """
+    prefixes = ", ".join(
+        f"{snapshot['family']} {snapshot['date']}" for snapshot in routing.sources["prefix_to_as"]
+    )
+    release = routing.sources["as_to_organization"]["date"]
+    failed = UpdateCheck.FAILED in routing.sources["update_check"].values()
+    note = " (cached; could not check CAIDA for newer data)" if failed else ""
+    return f"CAIDA prefix-to-AS {prefixes}; CAIDA AS2Org {release}{note}"
+
+
+def _origin_cells(host: HostSummary, routing: RoutingReport) -> tuple[str, str]:
+    """Return the AS and ORGANIZATION columns for one host.
+
+    Parameters
+    ----------
+    host : HostSummary
+        The host.
+    routing : RoutingReport
+        Origins of the host's addresses.
+
+    Returns
+    -------
+    tuple of str
+        Distinct origins, in CAIDA's notation, and distinct organizations.
+    """
+    origins = [routing.origins[address] for address in host.server_ips]
+    return (
+        _first_cell(
+            tuple(
+                dict.fromkeys(
+                    f"AS{origin.origins}" if origin.origins else "unknown" for origin in origins
+                )
+            )
+        ),
+        _first_cell(
+            tuple(
+                dict.fromkeys(
+                    _label(
+                        attribute(origin),
+                        [organization.name for organization in origin.organizations],
+                    )
+                    for origin in origins
+                )
+            )
+        ),
+    )
+
+
+def _label(attribution: Attribution, names: list[str]) -> str:
+    """Return the text that stands for an attribution.
+
+    Parameters
+    ----------
+    attribution : Attribution
+        What the traffic is attributed to.
+    names : list of str
+        Names of the organizations involved.
+
+    Returns
+    -------
+    str
+        The names joined with ``" / "``, or why the organization is unknown.
+    """
+    return UNATTRIBUTED.get(attribution) or " / ".join(names)
+
+
+def _percent(share: float | None) -> str:
+    """Return a fraction as a percentage with one decimal.
+
+    Parameters
+    ----------
+    share : float or None
+        Fraction between 0 and 1, or ``None`` when it is undefined.
+
+    Returns
+    -------
+    str
+        For example ``"38.2"``, or ``"-"`` for ``None``.
+    """
+    return "-" if share is None else f"{100 * share:.1f}"
+
+
+def _align(header: tuple[str, ...], rows: Sequence[tuple[str, ...]], numeric: set[str]) -> str:
+    """Lay out a table with columns padded to their widest cell.
+
+    Parameters
+    ----------
+    header : tuple of str
+        Column names.
+    rows : Sequence of tuple of str
+        Cells, one tuple per row.
+    numeric : set of str
+        Names of the columns to align to the right.
+
+    Returns
+    -------
+    str
+        One line per row, columns separated by two spaces.
+    """
+    lines = [header, *rows]
+    widths = [max(len(line[column]) for line in lines) for column in range(len(header))]
+    return "\n".join(
+        "  ".join(
+            cell.rjust(width) if name in numeric else cell.ljust(width)
+            for cell, width, name in zip(line, widths, header, strict=True)
+        ).rstrip()
+        for line in lines
+    )
+
+
+def _first_cell(values: tuple[str, ...]) -> str:
+    """Return a cell for a list of values.
+
+    Parameters
+    ----------
+    values : tuple of str
+        The values, in order.
+
+    Returns
+    -------
+    str
+        ``"-"`` for none, the value for one, ``"<first> +N"`` for more.
+    """
+    if not values:
         return "-"
-    if len(ips) == 1:
-        return ips[0]
-    return f"{ips[0]} +{len(ips) - 1}"
+    return values[0] if len(values) == 1 else f"{values[0]} +{len(values) - 1}"

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from routing_data import synthetic_routing
 from sites import serve
 
 KINDS = frozenset({"math", "behaviour"})
@@ -49,3 +50,12 @@ def https_site(tmp_path: Path) -> Iterator[str]:
     root.mkdir()
     with serve(root, tls=True) as url:
         yield url
+
+
+@pytest.fixture(autouse=True)
+def synthetic_routing_in_the_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Give the CLI synthetic routing data instead of a download from CAIDA."""
+    data = synthetic_routing(tmp_path_factory.mktemp("routing"))
+    monkeypatch.setattr("hartography.cli.load_routing", lambda *_, **__: data)

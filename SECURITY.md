@@ -38,6 +38,14 @@ before public disclosure.
   to a temporary directory that only the current user can read, and deleted when the capture
   ends or fails; a process killed with `SIGKILL` can leave it there. URLs and other headers are
   kept as they are, so a token in a query string or in a custom header stays in the HAR.
+- Unless `--no-routing` or `--routing-offline` is given, `hartography capture` also downloads
+  public datasets over HTTPS from `publicdata.caida.org` (prefix-to-AS through `originet`, and
+  AS2Org) before it loads the page. CAIDA sees the request's IP address and which files were
+  fetched; addresses and hosts from the capture are looked up locally and never sent. The files
+  are kept in the cache directory (`~/.cache/hartography`, `--cache-dir` or
+  `HARTOGRAPHY_CACHE_DIR`). CAIDA publishes no current checksums, so their integrity rests on TLS;
+  the summary records the SHA-256 of the AS2Org file. In the container image `/cache` is writable
+  by any user, with the sticky bit set.
 - It sends no telemetry.
 
 ## What is in place

@@ -19,6 +19,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "originet>=1.1.0",
     "playwright==1.66.0",
     "typer>=0.15",
 ]
