@@ -303,14 +303,14 @@ def test_connection_errors(
 def test_malformed_certificate_has_its_own_outcome(
     ca: Identity, ca_file: Path, tmp_path: Path
 ) -> None:
-    junk = x509.UnrecognizedExtension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, b"junk")
-    with serve_tls(leaf(ca, san=junk).write(tmp_path / "leaf.pem")) as server:
+    localhost_and_byte_ff = b"\x30\x0e\x82\x09localhost\x82\x01\xff"
+    san = x509.UnrecognizedExtension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, localhost_and_byte_ff)
+    with serve_tls(leaf(ca, san=san).write(tmp_path / "leaf.pem")) as server:
         result = probe(server.port, ca_file)
     assert result.outcome is ProbeOutcome.MALFORMED_CERTIFICATE
     assert result.detail
     assert result.certificate is None
-    assert result.validation is not None
-    assert result.validation.valid is False
+    assert result.validation == ProbeValidation(valid=True, failure=None, message=None)
     assert result.protocol == "TLS 1.3"
 
 
