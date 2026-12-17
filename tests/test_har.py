@@ -10,6 +10,7 @@ from hartography.har import (
     entry_bytes,
     is_failed,
     load_har,
+    sanitize,
     server_ip,
     summarize,
     tls_details,
@@ -203,3 +204,55 @@ def test_load_har_rejects_other_json(tmp_path: Path, document: object) -> None:
     path.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="not a HAR file"):
         load_har(path)
+
+
+@pytest.mark.behaviour
+def test_sanitize_removes_cookies_credentials_and_post_data() -> None:
+    def headers(*names: str) -> list[dict[str, str]]:
+        return [{"name": name, "value": f"{name} value"} for name in names]
+
+    kept: dict[str, Any] = {"serverIPAddress": "192.0.2.10", "_securityDetails": SECURITY}
+    document = {
+        "log": {
+            "entries": [
+                {
+                    **kept,
+                    "request": {
+                        "url": "https://a.test/",
+                        "cookies": [{"name": "session", "value": "secret"}],
+                        "headers": headers(
+                            "cookie", "AUTHORIZATION", "Proxy-Authorization", "Accept"
+                        ),
+                        "postData": {"params": [{"name": "password", "value": "secret"}]},
+                        "bodySize": 15,
+                    },
+                    "response": {
+                        "status": 200,
+                        "cookies": [{"name": "session", "value": "secret"}],
+                        "headers": headers(
+                            "Set-Cookie", "set-cookie", "cf-ray", "X-Amz-Cf-Id", "x-served-by"
+                        ),
+                        "_transferSize": 1200,
+                    },
+                }
+            ]
+        }
+    }
+    sanitize(document)
+    assert document["log"]["entries"] == [
+        {
+            **kept,
+            "request": {
+                "url": "https://a.test/",
+                "cookies": [],
+                "headers": headers("Accept"),
+                "bodySize": 15,
+            },
+            "response": {
+                "status": 200,
+                "cookies": [],
+                "headers": headers("cf-ray", "X-Amz-Cf-Id", "x-served-by"),
+                "_transferSize": 1200,
+            },
+        }
+    ]

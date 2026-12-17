@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -28,6 +29,47 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """Drop the access log line."""
+
+
+SESSION_COOKIE = "cookie-secret"
+SESSION_TOKEN = "token-secret"
+SESSION_PASSWORD = "password-secret"
+
+SESSION_PAGE = f"""<!doctype html>
+<html><head><title>session</title></head><body><script>
+fetch("/login", {{
+  method: "POST",
+  headers: {{Authorization: "Bearer {SESSION_TOKEN}"}},
+  body: new URLSearchParams({{password: "{SESSION_PASSWORD}"}}),
+}});
+</script></body></html>
+"""
+
+
+class SessionHandler(QuietHandler):
+    """Site that sets a cookie and whose page logs in with it, a token and a password."""
+
+    logins: ClassVar[list[str]] = []
+
+    def do_GET(self) -> None:
+        """Answer with the page that logs in."""
+        self.answer(SESSION_PAGE.encode())
+
+    def do_POST(self) -> None:
+        """Keep the credentials that arrived."""
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.logins.append(f"{self.headers['Cookie']} {self.headers['Authorization']} {body}")
+        self.answer(b"welcome")
+
+    def answer(self, body: bytes) -> None:
+        """Send ``body`` with a session cookie and a CDN header."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Set-Cookie", f"session={SESSION_COOKIE}; Path=/")
+        self.send_header("CF-Ray", "0123456789abcdef-EZE")
+        self.end_headers()
+        self.wfile.write(body)
 
 
 def write_site(root: Path) -> None:
@@ -82,10 +124,12 @@ def write_certificates(directory: Path) -> tuple[Path, Path]:
 
 
 @contextmanager
-def serve(root: Path, *, tls: bool) -> Iterator[str]:
+def serve(
+    root: Path, *, tls: bool, handler_class: type[QuietHandler] = QuietHandler
+) -> Iterator[str]:
     """Serve ``root`` on 127.0.0.1 and yield the site's base URL."""
     write_site(root)
-    handler = functools.partial(QuietHandler, directory=str(root))
+    handler = functools.partial(handler_class, directory=str(root))
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     scheme = "http"
     if tls:

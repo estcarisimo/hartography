@@ -25,7 +25,9 @@ papers came from the original tools, not from this package.
 
 - 📼 **HAR Capture**: `hartography capture` loads a page in headless Chromium and writes its HAR
   with the server IP address of every request and the TLS details of every HTTPS response.
-  Response bodies are left out; their sizes are kept.
+  Bodies are left out; their sizes are kept.
+- 🧼 **Sanitized by Default**: cookies, `Authorization` headers and submitted form fields are
+  removed before the HAR is saved.
 - 🧾 **Per-Host Summary**: requests, failed requests, bytes, server IPs, TLS protocol (a TLS
   version, or QUIC for HTTP/3) and certificate issuer per host, as a table on the terminal and
   as JSON next to the HAR. Requests that never got a response count as failed only.
@@ -33,6 +35,8 @@ papers came from the original tools, not from this package.
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
   browser version tied to the Playwright version, running as a non-root user.
+- 🧱 **Chromium Sandbox On**: pages load inside Chromium's own sandbox, in the container too; if
+  the sandbox cannot start, the capture fails instead of running without it.
 - 🩺 **Doctor Command**: `hartography doctor` launches headless Chromium and prints its version
   and executable, so a new host can be checked in one command.
 - 🔒 **No Telemetry**: Hartography adds no telemetry of its own; it loads only the page you ask
@@ -79,6 +83,8 @@ playwright install chromium
   uv run playwright install --with-deps chromium
   ```
 
+- A non-root user that may create user namespaces, for Chromium's sandbox; Ubuntu 23.10 and
+  later need one more step (see [Chromium Sandbox](#chromium-sandbox)).
 - Or only Docker, if you use the container image (see [Docker Usage](#-docker-usage)).
 
 ## 📖 Usage
@@ -120,13 +126,37 @@ TLS details still show who signed the certificate.
 
 ### Output Files
 
-- `<host>.har`: the HAR, with request and response headers but no bodies. It includes any
-  `Set-Cookie` the site sends to the fresh browser profile; treat it as data from that site
-  before you share it.
+- `<host>.har`: the sanitized HAR. Response bodies and submitted data (`postData`) are left out,
+  the `cookies` lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and
+  `Proxy-Authorization` headers are removed. Other headers, sizes, server IPs and TLS details
+  are kept. URLs are kept whole and so are custom headers, so a token that a site puts in a
+  query string or in a header such as `X-Api-Key` is still there: look before you share it.
 - `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs
   and TLS details. Fields the browser did not report are `null`.
 
 The files are named after the host, and after the port too when the URL has one.
+
+### Chromium Sandbox
+
+Hartography always starts Chromium with its sandbox on, and there is no option to turn it off.
+The sandbox needs a non-root user that may create user namespaces. `hartography doctor` shows
+whether it starts on a host.
+
+- **Docker**: the default seccomp profile blocks user namespaces. Pass
+  [`security/seccomp-chromium.json`](security/seccomp-chromium.json), as in
+  [Docker Usage](#-docker-usage). It is Docker's default profile
+  ([moby/profiles `seccomp/v0.3.0`](https://github.com/moby/profiles/blob/seccomp/v0.3.0/seccomp/default.json))
+  plus one rule that allows `clone` and `unshare`.
+- **Ubuntu 23.10 and later, without Docker**: AppArmor restricts user namespaces. Install the
+  profile that allows them for Playwright's Chromium only, from the clone:
+
+  ```bash
+  sudo cp security/apparmor-chromium /etc/apparmor.d/hartography-chromium
+  sudo apparmor_parser --replace /etc/apparmor.d/hartography-chromium
+  ```
+
+  The profile matches Playwright's default download directory, `~/.cache/ms-playwright`; edit
+  its path if you set `PLAYWRIGHT_BROWSERS_PATH`.
 
 ### Additional Commands
 
@@ -148,18 +178,20 @@ uv run hartography --help
 docker build -t hartography .
 
 # Check that Chromium starts inside it
-docker run --rm --ipc=host hartography doctor
+docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+  hartography doctor
 
 # Capture into ./out on the host
 mkdir -p out
-docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+  --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
   hartography capture example.com
 ```
 
-The image runs as the non-root `pwuser` from the Playwright base image. Playwright starts
-Chromium without its own sandbox, so the container is the boundary: capture untrusted sites in
-the container. The image is built for `linux/amd64` today; `linux/arm64` (Raspberry Pi) is
-planned.
+Run these from the clone: Docker reads the seccomp profile from the host. Without it Chromium
+cannot start its sandbox and the command fails. The image runs as the non-root `pwuser` from the
+Playwright base image, or as the user given with `--user`, which must not be root. The image is
+built for `linux/amd64` today; `linux/arm64` (Raspberry Pi) is planned.
 
 ## 🏗️ Architecture
 
@@ -167,9 +199,9 @@ planned.
 src/hartography/
 ├── __init__.py     # package version
 ├── __main__.py     # python -m hartography
-├── browser.py      # launches headless Chromium through Playwright
-├── capture.py      # loads a page and records its HAR
-├── har.py          # reads a HAR and summarizes it per host
+├── browser.py      # launches headless, sandboxed Chromium through Playwright
+├── capture.py      # loads a page and saves its sanitized HAR
+├── har.py          # reads a HAR, sanitizes it and summarizes it per host
 ├── summary.py      # summary JSON and the terminal table
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
@@ -218,7 +250,8 @@ uv run mypy
 
 ```bash
 docker build -t hartography .
-docker run --rm --ipc=host hartography doctor
+docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+  hartography doctor
 ```
 
 ## 📊 Example Output
@@ -228,17 +261,18 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of example.com from the container in CI (GitHub Actions run 49909354108,
-December 16, 2026):
+A capture of example.com from the container in CI (GitHub Actions run 49939296580,
+December 17, 2026 UTC):
 
 ```console
-$ docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+$ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+    --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
     hartography:ci capture example.com
 https://example.com/ -> https://example.com/
-chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2146 bytes
+chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2145 bytes
 
 HOST         IPS             REQUESTS  FAILED  BYTES  TLS   ISSUER
-example.com  172.66.147.243         2       0   2146  QUIC  Cloudflare TLS Issuing ECC CA 3
+example.com  172.66.147.243         2       0   2145  QUIC  Cloudflare TLS Issuing ECC CA 3
 
 HAR:     /out/example.com.har
 Summary: /out/example.com.summary.json

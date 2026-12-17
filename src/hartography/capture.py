@@ -1,7 +1,9 @@
 """Load a page in Chromium and record its HAR."""
 
+import json
 import logging
 import re
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 from playwright.sync_api import Browser, BrowserContext, Error, sync_playwright
 
 from hartography.browser import launch_chromium
+from hartography.har import load_har, sanitize
 
 logger = logging.getLogger(__name__)
 
@@ -96,10 +99,13 @@ def capture(
     settle: float = 2.0,
     ignore_https_errors: bool = False,
 ) -> CaptureResult:
-    """Load ``url`` in headless Chromium and write its HAR to ``har_path``.
+    """Load ``url`` in headless Chromium and write its sanitized HAR to ``har_path``.
 
     The HAR records every request with its server IP address and, for HTTPS, the TLS details
-    Chromium reported. Response bodies are left out; their sizes are kept.
+    Chromium reported. Bodies are left out and their sizes are kept; cookies and credentials are
+    removed by :func:`hartography.har.sanitize`. Chromium's own recording stays in a temporary
+    directory that only the current user can read and that is deleted before this function
+    returns or raises.
 
     Parameters
     ----------
@@ -124,38 +130,32 @@ def capture(
     hartography.browser.BrowserUnavailableError
         If Chromium cannot be launched.
     CaptureError
-        If the page does not load within ``timeout`` or the HAR cannot be written. The HAR is
-        recorded to ``<name>.partial`` next to ``har_path`` and moved onto ``har_path`` only
-        when the capture succeeds, so a failed capture leaves any earlier file untouched.
+        If the page does not load within ``timeout`` or the HAR cannot be written. The
+        sanitized HAR is written to ``<name>.partial`` next to ``har_path`` and then moved onto
+        ``har_path``, so a failed capture leaves any earlier file untouched.
     """
     started_at = datetime.now(tz=UTC)
-    partial = har_path.with_name(f"{har_path.name}.partial")
-    with sync_playwright() as playwright:
-        browser = launch_chromium(playwright)
-        browser_version = browser.version
-        try:
+    with tempfile.TemporaryDirectory(prefix="hartography-") as directory:
+        recording = Path(directory) / "recording.har"
+        with sync_playwright() as playwright:
+            browser = launch_chromium(playwright)
+            browser_version = browser.version
             try:
-                context = browser.new_context(
-                    record_har_path=partial,
-                    record_har_mode="full",
-                    record_har_content="omit",
-                    ignore_https_errors=ignore_https_errors,
-                )
-            except Error as error:
-                raise CaptureError(
-                    f"could not open a browser for {url}: {error.message}"
-                ) from error
-            final_url = _record(context, url, timeout=timeout, settle=settle)
-        except CaptureError:
-            partial.unlink(missing_ok=True)
-            raise
-        finally:
-            _close_browser(browser)
-    try:
-        partial.replace(har_path)
-    except OSError as error:
-        partial.unlink(missing_ok=True)
-        raise CaptureError(f"could not write the HAR to {har_path}: {error}") from error
+                try:
+                    context = browser.new_context(
+                        record_har_path=recording,
+                        record_har_mode="full",
+                        record_har_content="omit",
+                        ignore_https_errors=ignore_https_errors,
+                    )
+                except Error as error:
+                    raise CaptureError(
+                        f"could not open a browser for {url}: {error.message}"
+                    ) from error
+                final_url = _record(context, url, timeout=timeout, settle=settle)
+            finally:
+                _close_browser(browser)
+        _save_sanitized(recording, har_path)
     return CaptureResult(
         url=url,
         final_url=final_url,
@@ -163,6 +163,35 @@ def capture(
         started_at=started_at,
         har_path=har_path,
     )
+
+
+def _save_sanitized(recording: Path, har_path: Path) -> None:
+    """Sanitize the HAR in ``recording`` and move the result onto ``har_path``.
+
+    Parameters
+    ----------
+    recording : pathlib.Path
+        The HAR as Chromium recorded it, with cookies and credentials.
+    har_path : pathlib.Path
+        Where the sanitized HAR goes. An earlier file there is replaced.
+
+    Raises
+    ------
+    CaptureError
+        If the recording is not a HAR or the sanitized HAR cannot be written. ``har_path`` is
+        left as it was and no ``.partial`` file stays behind.
+    """
+    partial = har_path.with_name(f"{har_path.name}.partial")
+    try:
+        document = load_har(recording)
+        sanitize(document)
+        try:
+            partial.write_text(json.dumps(document, indent=2), encoding="utf-8")
+            partial.replace(har_path)
+        finally:
+            partial.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        raise CaptureError(f"could not write the HAR to {har_path}: {error}") from error
 
 
 def _close_browser(browser: Browser) -> None:

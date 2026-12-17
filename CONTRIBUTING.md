@@ -24,7 +24,8 @@ uv run mypy
 uv run pytest
 uv export --locked --no-emit-project --output-file /tmp/requirements.txt
 uvx pip-audit==2.10.1 --strict --require-hashes --disable-pip -r /tmp/requirements.txt
-docker build -t hartography . && docker run --rm --ipc=host hartography doctor
+docker build -t hartography .
+docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 ```
 
 ## Pull requests

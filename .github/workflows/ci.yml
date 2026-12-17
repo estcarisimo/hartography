@@ -75,6 +75,10 @@ jobs:
       - run: uv sync --locked
       - name: Install Playwright's Chromium
         run: uv run playwright install --with-deps chromium
+      - name: Let Chromium create the user namespaces of its sandbox
+        run: |
+          sudo cp security/apparmor-chromium /etc/apparmor.d/hartography-chromium
+          sudo apparmor_parser --replace /etc/apparmor.d/hartography-chromium
       - run: uv run pytest
 
   test:
@@ -125,11 +129,14 @@ jobs:
       - name: The image prints its version
         run: docker run --rm hartography:ci --version
       - name: Chromium starts inside the image
-        run: docker run --rm --ipc=host hartography:ci doctor
+        run: |
+          docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+            hartography:ci doctor
       - name: The image captures a live page into a mounted directory
         run: |
           mkdir -p capture
-          docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+          docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+            --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
             hartography:ci capture example.com
           test -s capture/example.com.har
           python3 -m json.tool capture/example.com.summary.json

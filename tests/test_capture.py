@@ -1,11 +1,20 @@
 import json
 import logging
 import socket
+import tempfile
 from pathlib import Path
 
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
-from sites import CA_NAME, LEAF_NAME
+from sites import (
+    CA_NAME,
+    LEAF_NAME,
+    SESSION_COOKIE,
+    SESSION_PASSWORD,
+    SESSION_TOKEN,
+    SessionHandler,
+    serve,
+)
 
 from hartography.capture import CaptureError, capture, normalize_url
 from hartography.har import load_har, summarize
@@ -210,3 +219,92 @@ def test_a_browser_that_fails_to_close_after_a_good_capture_is_only_logged(
     result = capture("https://example.com/", har_path, settle=0)
     assert result.browser_version == "1.2.3.4"
     assert load_har(har_path) == {"log": {"entries": []}}
+
+
+@pytest.mark.behaviour
+def test_capture_saves_no_cookies_credentials_or_form_fields(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    logins: list[str] = []
+    monkeypatch.setattr(SessionHandler, "logins", logins)
+    root = tmp_path / "site"
+    root.mkdir()
+    har_path = tmp_path / "page.har"
+    with serve(root, tls=False, handler_class=SessionHandler) as url:
+        capture(url, har_path, settle=1)
+    assert logins == [
+        f"session={SESSION_COOKIE} Bearer {SESSION_TOKEN} password={SESSION_PASSWORD}"
+    ]
+    text = har_path.read_text()
+    assert not [
+        secret for secret in (SESSION_COOKIE, SESSION_TOKEN, SESSION_PASSWORD) if secret in text
+    ]
+    (login,) = [
+        entry
+        for entry in load_har(har_path)["log"]["entries"]
+        if entry["request"]["method"] == "POST"
+    ]
+    assert login["serverIPAddress"] == "127.0.0.1"
+    assert login["request"]["bodySize"] == len(f"password={SESSION_PASSWORD}")
+    assert login["response"]["_transferSize"] > 0
+    names = {header["name"].lower() for header in login["response"]["headers"]}
+    assert "cf-ray" in names
+    assert "set-cookie" not in names
+
+
+@pytest.mark.behaviour
+def test_the_raw_recording_stays_out_of_the_output_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    temporary = tmp_path / "tmp"
+    output = tmp_path / "out"
+    temporary.mkdir()
+    output.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    context = FakeContext()
+    _fake_browser(monkeypatch, context)
+    capture("https://example.com/", output / "page.har", settle=0)
+    assert context.har_path is not None
+    assert context.har_path.is_relative_to(temporary)
+    assert list(temporary.iterdir()) == []
+    assert [path.name for path in output.iterdir()] == ["page.har"]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    "recording",
+    [
+        "{",
+        "{}",
+        '{"log": {"entries": [{"request": {"headers": [{"value": "no name"}]}}]}}',
+        '{"log": {"entries": [{"request": {"headers": ["not an object"]}}]}}',
+        '{"log": {"entries": [{"response": "not an object"}]}}',
+    ],
+)
+def test_a_recording_that_cannot_be_sanitized_keeps_an_earlier_har(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, recording: str
+) -> None:
+    _fake_browser(monkeypatch, FakeContext(har=recording))
+    har_path = tmp_path / "page.har"
+    har_path.write_text("old")
+    with pytest.raises(CaptureError, match="could not write the HAR to"):
+        capture("https://example.com/", har_path, settle=0)
+    assert har_path.read_text() == "old"
+    assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
+
+
+@pytest.mark.behaviour
+def test_an_interrupted_write_keeps_an_earlier_har(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def interrupt(self: Path, target: Path) -> None:
+        raise KeyboardInterrupt
+
+    _fake_browser(monkeypatch, FakeContext())
+    monkeypatch.setattr(Path, "replace", interrupt)
+    har_path = tmp_path / "page.har"
+    har_path.write_text("old")
+    with pytest.raises(KeyboardInterrupt):
+        capture("https://example.com/", har_path, settle=0)
+    assert har_path.read_text() == "old"
+    assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
