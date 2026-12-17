@@ -1,0 +1,92 @@
+# Commands and options
+
+Run these commands from the clone. If you installed with pip, leave out `uv run`.
+
+| Command | What it does |
+| --- | --- |
+| `uv run hartography --version` | Prints the version |
+| `uv run hartography --help` | Prints the help |
+| `uv run hartography doctor` | Launches headless Chromium and prints its version and executable |
+| `uv run hartography capture <url>` | Loads a page, saves its HAR and a summary, and prints the tables |
+
+`uv run python -m hartography` runs the same program. To log debug messages to stderr, put `-v` or
+`--verbose` before the command: `uv run hartography -v capture example.com -o out`.
+
+## Capture options
+
+`capture` takes a full URL or a bare host name, which gets `https://`.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-o`, `--output-dir` | current directory | Where the [HAR and the summary](output.md) go |
+| `--timeout` | 30 | Seconds to wait for the page's load event |
+| `--settle` | 2 | Seconds to keep recording after the load event |
+| `--ignore-https-errors` | off | Load a page whose certificate Chromium rejects |
+| `--force` | off | Overwrite an earlier capture of the same host |
+| `--no-routing` | off | Do not look up [AS numbers and organizations](attribution.md) |
+| `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
+| `--routing-offline` | off | Use only routing data that is already cached |
+| `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
+| `--no-dns` | off | Do not look up the [DNS records](dns.md) of the page's hosts |
+| `--dns-resolver` | all four | `system`, `cloudflare`, `google`, `quad9` or an IP address; repeat it for several |
+| `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
+| `--no-tls-probe` | off | Do not open [extra TLS connections](tls.md) to the page's HTTPS servers |
+| `--tls-timeout` | 5 | Seconds to wait for each connection and each handshake of the TLS probes |
+
+These options cannot be combined:
+
+- `--no-routing` with `--routing-date` or `--routing-offline`
+- `--no-dns` with `--dns-resolver` or `--dns-timeout`
+- `--no-tls-probe` with `--tls-timeout`
+
+Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
+name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway. Its
+TLS details still show who signed the certificate.
+
+## Examples
+
+```bash
+# A full URL; the files are still named after the host
+uv run hartography capture https://www.example.com/path -o out
+
+# Keep recording for 5 s after the load event, wait up to 60 s for it
+uv run hartography capture https://www.example.com/ -o out --force --settle 5 --timeout 60
+
+# Overwrite an earlier capture of the same host
+uv run hartography capture example.com -o out --force
+
+# Do not look up AS numbers and organizations; nothing is downloaded from CAIDA
+uv run hartography capture example.com -o out --force --no-routing
+
+# Use CAIDA's newest snapshots on or before a day
+uv run hartography capture example.com -o out --force --routing-date 2026-11-30
+
+# Use only routing data that an earlier run downloaded
+uv run hartography capture example.com -o out --force --routing-offline
+
+# Do not send the page's host names to any DNS resolver
+uv run hartography capture example.com -o out --force --no-dns
+
+# Ask only the system's resolver, or choose others by name or IP address
+uv run hartography capture example.com -o out --force --dns-resolver system
+uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
+
+# Do not open extra TLS connections to the page's servers
+uv run hartography capture example.com -o out --force --no-tls-probe
+
+# Wait longer for servers that are slow to answer the TLS probes
+uv run hartography capture example.com -o out --force --tls-timeout 10
+```
+
+## Exit codes
+
+- **0**: the command finished. Failed DNS lookups and TLS probes do not change the exit code.
+- **1**: the command failed, and the message says why:
+  - Chromium or its [sandbox](chromium-sandbox.md) did not start, or the page did not load.
+  - An earlier capture of the same host exists and `--force` is not given.
+  - There is no usable [routing data](attribution.md#snapshots-and-the-cache).
+  - The system has no [DNS resolver](dns.md#failures-and-limits).
+  - The [trust store](tls.md#trust-store) for the TLS probes is empty.
+- **2**: the URL or an option is not valid.
+
+In the last four cases of code 1, the page is not loaded.

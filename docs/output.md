@@ -1,0 +1,40 @@
+# Output files
+
+`hartography capture` writes two files. They are named after the host, and after the port too when
+the URL has one. A failed capture writes no HAR and leaves an earlier capture of the same host as
+it was, even with `--force`.
+
+## `<host>.har`
+
+The sanitized HAR. Response bodies and submitted data (`postData`) are left out, the `cookies`
+lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization` headers
+are removed. Other headers, sizes, server IPs and TLS details are kept.
+
+> **Before you share a HAR, look through it.** URLs are kept whole and so are custom headers, so a
+> token that a site puts in a query string or in a header such as `X-Api-Key` is still there.
+
+## `<host>.summary.json`
+
+- **One record per host** has requests, failed requests, bytes, server IPs, TLS details and, under
+  `addresses`, the prefix, origin ASes and organizations of each IP. Requests that never got a
+  response count as failed only.
+- **`organizations`** has the requests, bytes and shares (fractions from 0 to 1) per
+  [organization](attribution.md).
+- **`routing`** has the snapshots used, with their dates and URLs, and `update_check`.
+- **The host's `dns`** has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with
+  the UTC time of each query, and `a_differs` and `aaaa_differs`. Hosts that are not DNS names have
+  the reason under `skipped`.
+- **The top-level `dns`** lists the [resolvers](dns.md) and how their lookups ended.
+- **The host's `tls_probes`** has the results of [Hartography's own handshakes](tls.md), one per
+  port. The TLS details above are Chromium's.
+- **The top-level `tls_probes`** has the trust store, the timeout and how the probes ended.
+
+Fields the browser did not report are `null`, and so are the routing fields with `--no-routing`,
+the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
+
+## The `TLS` column
+
+The terminal table shows the TLS protocol and the certificate issuer of each host, as Chromium saw them. The protocol is
+a TLS version or `QUIC`. `QUIC` means the response came over HTTP/3: Chromium reports the
+connection's protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS
+version. Chromium does not use HTTP/3 on every run, so the same host can show `TLS 1.3` in another.

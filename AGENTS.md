@@ -12,6 +12,8 @@ organization and DNS lookups, and TLS probes) exist; the report does not yet.
 
 | Path | Purpose |
 | --- | --- |
+| `src/hartography/__init__.py` | Package version |
+| `src/hartography/__main__.py` | `python -m hartography` |
 | `src/hartography/cli.py` | Typer CLI: options, logging setup, exit codes |
 | `src/hartography/browser.py` | Launches Chromium, sandbox on; `BrowserUnavailableError` with a hint |
 | `src/hartography/capture.py` | Loads a page and saves its sanitized HAR |
@@ -25,9 +27,9 @@ organization and DNS lookups, and TLS probes) exist; the report does not yet.
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
 | `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
-| `docs/` | Reference pages that the README links to |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
+| `docs/` | Reference, one topic per file: options, attribution, DNS, TLS probes, output files, sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -63,7 +65,7 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   server, and every TLS probe that would leave the machine with one to a local server, in every
   test.
 - Attribution is per HAR entry, by the entry's own server address, never by a later DNS lookup.
-  What the data does not say is reported as unknown; the README has the rule.
+  What the data does not say is reported as unknown; `docs/attribution.md` has the rule.
 - DNS results describe DNS only. No resolver stands in for another: each failure is recorded for
   the resolver it happened to.
 - `tls` in the summary is what Chromium saw; `tls_probes` is Hartography's own handshake. Never fill
@@ -71,6 +73,8 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
 - CAIDA data never goes into the repository or the image: its terms grant use, not
   redistribution.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.
+- The README stays short: what a newcomer needs up to a first capture. Reference detail goes in
+  `docs/`, one topic per file, linked from the README.
 - Every documented command is run before it is written down; example output is a real capture.
 - No unmeasured claims: publish a performance or accuracy figure only with the script, data,
   parameters, hardware and commit that produced it.

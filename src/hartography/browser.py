@@ -45,7 +45,7 @@ SANDBOX_HINT = (
     "Run as a non-root user that may create user namespaces. In a container, add "
     "`--security-opt seccomp=security/seccomp-chromium.json`. On Ubuntu 23.10 or later, "
     "install the AppArmor profile `security/apparmor-chromium`. Both files are in the "
-    "hartography repository; its README explains them under Chromium Sandbox."
+    "hartography repository; its `docs/chromium-sandbox.md` explains them."
 )
 
 _MISSING_EXECUTABLE = "Executable doesn't exist"
