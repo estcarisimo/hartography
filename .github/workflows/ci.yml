@@ -146,6 +146,14 @@ jobs:
             hartography:ci capture example.com --no-routing
           test -s capture/example.com.har
           python3 -m json.tool capture/example.com.summary.json
+          python3 - <<'PY'
+          import json
+
+          summary = json.load(open("capture/example.com.summary.json"))
+          system = summary["hosts"][0]["dns"]["results"][0]
+          assert system["resolver"] == "system"
+          assert system["a"]["outcome"] == "answer"
+          PY
       - name: The image looks up organizations with CAIDA's data, then again offline
         run: |
           mkdir -p routing

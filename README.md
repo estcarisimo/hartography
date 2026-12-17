@@ -18,8 +18,8 @@ papers came from the original tools, not from this package.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
-> AS number and organization, and the TLS certificate of every HTTPS host. DNS and the report
-> are not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> AS number and organization, the DNS records of every host, and the TLS certificate of every
+> HTTPS host. The report is not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -34,6 +34,9 @@ papers came from the original tools, not from this package.
 - 🏢 **Organizations**: the AS number and organization behind every server IP, and the share of
   requests and bytes each organization served, from CAIDA's prefix-to-AS and AS2Org datasets.
   The summary names the snapshots used.
+- 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and authoritative
+  nameservers of every host, as seen by the system's resolver, Cloudflare, Google and Quad9,
+  and whether they agree.
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
@@ -44,7 +47,8 @@ papers came from the original tools, not from this package.
   and executable, so a new host can be checked in one command.
 - 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads the page you ask for and
   whatever that page itself requests, and downloads public routing data from CAIDA; addresses
-  are looked up locally and are not sent anywhere.
+  are looked up locally and are not sent anywhere. It does send the page's **host names** to
+  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)).
 
 ## 🚀 Quick Start
 
@@ -121,6 +125,13 @@ uv run hartography capture example.com -o out --force --routing-date 2026-11-30
 # Use only routing data that an earlier run downloaded
 uv run hartography capture example.com -o out --force --routing-offline
 
+# Do not send the page's host names to any DNS resolver
+uv run hartography capture example.com -o out --force --no-dns
+
+# Ask only the system's resolver, or choose others by name or IP address
+uv run hartography capture example.com -o out --force --dns-resolver system
+uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
+
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
 ```
@@ -136,6 +147,9 @@ uv run hartography -v capture example.com -o out
 | `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
 | `--routing-offline` | off | Use only routing data that is already cached |
 | `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
+| `--no-dns` | off | Do not look up the DNS records of the page's hosts |
+| `--dns-resolver` | all four | `system`, `cloudflare`, `google`, `quad9` or an IP address; repeat it for several |
+| `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
@@ -146,7 +160,7 @@ TLS details still show who signed the certificate.
 Each address that answered a request, as Chromium recorded it in the HAR, is matched to its
 longest covering prefix with [originet](https://estcarisimo.github.io/originet/) and CAIDA's
 prefix-to-AS snapshots. Each AS number is then mapped to an organization with CAIDA's AS2Org.
-No name is resolved again.
+The [DNS lookups](#dns) play no part in it.
 
 Requests and bytes are attributed **per request, by the address that answered it**. A host served
 from several ASes is split among them and has no "main" organization; the host table shows the
@@ -189,6 +203,57 @@ CAIDA has published AS2Org in the format Hartography reads every month since Sep
 often before, with no release between January 2016 and July 2020. With `--routing-date`, Hartography
 warns when the newest release on or before that day is more than 120 days older than the day.
 
+### DNS
+
+After the page has loaded, every host name in the HAR is looked up through four resolvers: the
+system's (the first nameserver in `/etc/resolv.conf`; the others are its fallbacks and are not
+used), Cloudflare (`1.1.1.1`), Google (`8.8.8.8`) and Quad9 (`9.9.9.9`).
+
+> **Privacy:** this sends the host names of the page, and their parent domains, to those
+> resolvers in unencrypted DNS queries. If the page or its hosts are not public, pass `--no-dns`,
+> or `--dns-resolver system` to ask only your own resolver.
+
+These answers describe DNS, **not who served the page**. `IPS`, `AS`, `ORGANIZATION` and the
+organization shares come only from the addresses Chromium connected to. A lookup made seconds
+later can return other addresses, and the two are kept apart in the tables and in the summary.
+
+| Column | What it shows |
+| --- | --- |
+| `DNS ZONE` | The zone that holds the name: the closest parent, or the name itself, with its own NS records |
+| `NAMESERVERS` | The zone's authoritative nameservers: the first one, and how many more |
+| `CNAME TO` | Where the host's CNAME chain ends; `-` if it has none |
+| `A` | The IPv4 addresses: the first one and how many more, or why there is none |
+| `SAME ADDRESSES` | `yes` if the resolvers that answered returned the same A and AAAA sets, `no` if not, `-` with fewer than two answers to compare |
+
+All but `SAME ADDRESSES` show the first resolver's answers; the summary has every resolver's.
+Different addresses are normal for a CDN, which answers by location or rotates its servers. They
+can also mean that a resolver filters names: one that blocks advertising may answer `0.0.0.0` or
+deny that the name exists, and then the zone it reports can be a parent such as `com`.
+
+Each lookup ends in one `outcome`, and no resolver stands in for another that failed:
+
+| `outcome` | Meaning |
+| --- | --- |
+| `answer` | Records were returned |
+| `no_data` | The name exists without records of that type. Some DNS operators also answer this for names that do not exist |
+| `nxdomain` | The name, or the end of its CNAME chain, does not exist |
+| `servfail` | The resolver could not complete the lookup |
+| `timeout` | No reply within `--dns-timeout` |
+| `error` | Anything else, such as a refusal or an unreachable network; `detail` says what |
+| `not_queried` | Not asked, because the resolver had timed out 8 times in a row |
+
+Each resolver gets each name and record type once, at most 20 queries per second and 8 at a time,
+with no retries, so one lost packet counts as a timeout. A resolver that never replies is given
+up on after 8 timeouts in a row, a little over twice `--dns-timeout` however many hosts the page
+has. A warning says so, and the `DNS:` line counts the lookups that failed. Failed lookups do not
+fail the capture. If `/etc/resolv.conf` has no nameserver, the command exits with code 1 without
+loading the page, unless `--dns-resolver` names others or `--no-dns` is given.
+
+In a container, the system's resolver is the one Docker configures: `127.0.0.11` on a user-defined
+network, or a copy of the host's nameservers on the default one.
+
+TTLs are what each resolver reported, which is usually the time left in its cache.
+
 ### Output Files
 
 - `<host>.har`: the sanitized HAR. Response bodies and submitted data (`postData`) are left out,
@@ -199,8 +264,12 @@ warns when the newest release on or before that day is more than 120 days older 
 - `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs,
   TLS details and, under `addresses`, the prefix, origin ASes and organizations of each IP.
   `organizations` has the requests, bytes and shares (fractions from 0 to 1) per organization, and
-  `routing` the snapshots used, with their dates and URLs, and `update_check`. Fields the browser did not report are
-  `null`, and so are the routing fields with `--no-routing`.
+  `routing` the snapshots used, with their dates and URLs, and `update_check`. The host's `dns`
+  has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with the UTC time of
+  each query, and `a_differs` and `aaaa_differs`; hosts that are not DNS names have the reason
+  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. Fields
+  the browser did not report are `null`, and so are the routing fields with `--no-routing` and
+  the DNS fields with `--no-dns`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -276,6 +345,7 @@ src/hartography/
 ├── har.py          # reads a HAR, sanitizes it and summarizes it per host
 ├── as2org.py       # AS → organization: downloads, caches and reads CAIDA AS2Org
 ├── routing.py      # IP → AS with originet, and the share of each organization
+├── dns.py          # CNAME, A, AAAA, TTLs and zone of each host, per resolver
 ├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
@@ -308,7 +378,7 @@ uv run pytest -m behaviour --no-cov
 
 `pytest` enforces a 90 % coverage floor and requires every test to carry exactly one of the
 markers `math` or `behaviour`. Tests never touch the internet: captures run against a local
-HTTP and HTTPS server.
+HTTP and HTTPS server, and DNS lookups against local DNS servers.
 
 ### Code Quality
 
@@ -335,38 +405,56 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:31 UTC):
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:46 UTC). `--dns 1.1.1.1`
+makes Cloudflare's resolver the container's system resolver, so `system` and `cloudflare` are the
+same resolver here:
 
 ```console
-$ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+$ docker run --rm --ipc=host --dns 1.1.1.1 \
+    --security-opt seccomp=security/seccomp-chromium.json \
     --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
     hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
-chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1814974 bytes
+chromium 160.0.8195.19, 10 hosts, 82 requests, 0 failed, 1815557 bytes
 
 HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER
-www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777516  TLS 1.3  YE1
-www.googletagmanager.com       142.251.157.11   AS15169   Google LLC               2       0  382706  TLS 1.3  WR2
-static.botmaker.com            143.244.60.197   AS60068   Datacamp Limited         5       0  354645  TLS 1.3  YE2
-fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2
-storage.googleapis.com         142.250.114.207  AS15169   Google LLC               1       0   97083  TLS 1.3  WR2
-cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85141  QUIC     WE1
-fonts.googleapis.com           142.250.115.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2335  TLS 1.3  Sectigo Public Server Authentication CA DV R36
-www.google.com                 142.251.151.119  AS15169   Google LLC               1       0      20  QUIC     WR2
-pagead2.googlesyndication.com  -                -         -                        0       4       0  -        -
-www.google-analytics.com       -                -         -                        0       1       0  -        -
+www.argentina.gob.ar           104.26.5.183     AS13335   Cloudflare, Inc.        56       0  777390  TLS 1.3  YE1
+www.googletagmanager.com       142.251.153.11   AS15169   Google LLC               2       0  382670  TLS 1.3  WR2
+static.botmaker.com            169.150.236.97   AS60068   Datacamp Limited         5       0  354654  TLS 1.3  YE2
+fonts.gstatic.com              142.250.114.94   AS15169   Google LLC               4       0  105805  QUIC     WR2
+storage.googleapis.com         142.251.186.207  AS15169   Google LLC               1       0   97078  TLS 1.3  WR2
+cdnjs.cloudflare.com           104.17.24.14     AS13335   Cloudflare, Inc.         3       0   85152  QUIC     WE1
+fonts.googleapis.com           172.253.135.95   AS15169   Google LLC               6       0    9910  TLS 1.3  WR2
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2337  TLS 1.3  Sectigo Public Server Authentication CA DV R36
+www.google-analytics.com       142.250.113.139  AS15169   Google LLC               1       0     561  TLS 1.3  WR2
+pagead2.googlesyndication.com  142.251.150.155  AS15169   Google LLC               2       0       0  QUIC     WR2
 
 ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  862657     47.5
-Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.5  595337     32.8
-Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354645     19.5
-Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.5    2335      0.1
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   72.0  862542     47.5
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        16   19.5  596024     32.8
+Datacamp Limited           GB             AS60068 CDN77                          5    6.1  354654     19.5
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.4    2337      0.1
+
+HOST                           DNS ZONE               NAMESERVERS                    CNAME TO                   A                   SAME ADDRESSES
+www.argentina.gob.ar           argentina.gob.ar       michelle.ns.cloudflare.com +1  -                          104.26.4.183 +2     yes
+www.googletagmanager.com       googletagmanager.com   ns1.google.com +3              -                          142.251.150.11 +7   yes
+static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  185.93.1.246        no
+fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          142.250.114.94      no
+storage.googleapis.com         googleapis.com         ns1.google.com +3              -                          142.250.113.207 +6  no
+cdnjs.cloudflare.com           cdnjs.cloudflare.com   dylan.ns.cloudflare.com +1     -                          104.17.24.14 +1     yes
+fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          142.251.186.95      no
+go.botmaker.com                botmaker.com           pdns07.domaincontrol.com +1    -                          35.190.124.183      yes
+www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          142.250.114.100 +5  no
+pagead2.googlesyndication.com  googlesyndication.com  ns1.google.com +3              -                          142.251.150.155 +7  yes
 
 Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
+DNS:     system 1.1.1.1, cloudflare 1.1.1.1, google 8.8.8.8, quad9 9.9.9.9
 HAR:     /out/www.argentina.gob.ar.har
 Summary: /out/www.argentina.gob.ar.summary.json
 ```
+
+`fonts.googleapis.com` shows why DNS and hosting are kept apart: Chromium was served by
+`172.253.135.95`, an address that none of the lookups made after the page loaded returned.
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.

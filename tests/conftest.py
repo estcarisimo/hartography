@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from nameservers import Nameserver, serve_dns
 from routing_data import synthetic_routing
 from sites import serve
 
@@ -59,3 +60,24 @@ def synthetic_routing_in_the_cli(
     """Give the CLI synthetic routing data instead of a download from CAIDA."""
     data = synthetic_routing(tmp_path_factory.mktemp("routing"))
     monkeypatch.setattr("hartography.cli.load_routing", lambda *_, **__: data)
+
+
+@pytest.fixture(scope="session")
+def example_nameserver() -> Iterator[Nameserver]:
+    """Local DNS server with a few names below example.test."""
+    records = {
+        ". NS": (518400, ["a.root.test."]),
+        "example.test NS": (3600, ["ns1.example.test.", "ns2.example.test."]),
+        "www.example.test A": (300, ["203.0.113.80"]),
+        "cdn.example.test CNAME": (60, ["edge.cdn.test."]),
+        "edge.cdn.test A": (20, ["203.0.113.81"]),
+    }
+    with serve_dns(Nameserver(records)) as nameserver:
+        yield nameserver
+
+
+@pytest.fixture(autouse=True)
+def local_dns_in_the_cli(monkeypatch: pytest.MonkeyPatch, example_nameserver: Nameserver) -> None:
+    """Give the CLI a local DNS server instead of the system's and the public ones."""
+    resolvers = (example_nameserver.resolver("local"),)
+    monkeypatch.setattr("hartography.cli.default_resolvers", lambda: resolvers)

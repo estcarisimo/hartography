@@ -7,10 +7,23 @@ from routing_data import synthetic_routing
 from hartography import __version__
 from hartography.as2org import Organization
 from hartography.capture import CaptureResult
+from hartography.dns import (
+    AddressLookup,
+    CnameRecord,
+    DnsReport,
+    HostDns,
+    Outcome,
+    Resolver,
+    ResolverResult,
+    SkipReason,
+    ZoneLookup,
+)
 from hartography.har import HostSummary, TlsDetails
 from hartography.routing import Attribution, AutonomousSystem, OrganizationShare, RoutingReport
 from hartography.summary import (
     build_summary,
+    format_dns,
+    format_resolvers,
     format_shares,
     format_sources,
     format_table,
@@ -52,6 +65,7 @@ def test_build_summary() -> None:
         "har": "www.example.test.har",
         "routing": None,
         "organizations": None,
+        "dns": None,
     }
     assert summary["hosts"][0] == {
         "host": "cdn.example.test",
@@ -61,6 +75,7 @@ def test_build_summary() -> None:
         "server_ips": ["198.51.100.7", "2001:db8::7"],
         "tls": None,
         "addresses": None,
+        "dns": None,
     }
     assert summary["hosts"][1]["tls"] == {
         "protocol": "TLS 1.3",
@@ -255,3 +270,69 @@ def test_format_sources(check: str, note: str) -> None:
     assert format_sources(report) == (
         "CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-14; CAIDA AS2Org 2026-12-01" + note
     )
+
+
+LOCAL = Resolver("local", "192.0.2.53")
+OTHER = Resolver("192.0.2.54", "192.0.2.54")
+
+
+def _addresses(outcome: Outcome, *chain: CnameRecord) -> AddressLookup:
+    addresses = ("192.0.2.1", "192.0.2.2") if outcome is Outcome.ANSWER else ()
+    return AddressLookup(outcome, chain, addresses, None, RESULT.started_at, None)
+
+
+def _result(
+    resolver: Resolver, a: AddressLookup, outcome: Outcome, zone: str | None, *nameservers: str
+) -> ResolverResult:
+    authority = ZoneLookup(outcome, zone, nameservers, None, RESULT.started_at, None)
+    return ResolverResult(resolver, a, _addresses(Outcome.NO_DATA), authority)
+
+
+@pytest.fixture
+def dns_report() -> DnsReport:
+    chain = (CnameRecord("cdn.test", "b.test", 60), CnameRecord("b.test", "edge.test", 60))
+    failed = _result(LOCAL, _addresses(Outcome.TIMEOUT), Outcome.SERVFAIL, None)
+    hosts = [
+        HostDns(
+            "cdn.test",
+            None,
+            (
+                _result(
+                    LOCAL, _addresses(Outcome.ANSWER, *chain), Outcome.ANSWER, "test", "a", "b"
+                ),
+                _result(OTHER, _addresses(Outcome.ANSWER), Outcome.ANSWER, "other.test", "c"),
+            ),
+            True,
+            False,
+        ),
+        HostDns(
+            "same.test",
+            None,
+            (_result(LOCAL, _addresses(Outcome.NXDOMAIN), Outcome.ANSWER, "test", "a"),),
+            False,
+            None,
+        ),
+        HostDns("down.test", None, (failed,), None, None),
+        HostDns("192.0.2.9", SkipReason.IP_ADDRESS, (), None, None),
+    ]
+    return DnsReport((LOCAL, OTHER), 3.0, {host.host: host for host in hosts})
+
+
+@pytest.mark.behaviour
+def test_format_dns(dns_report: DnsReport) -> None:
+    rows = [
+        [cell.strip() for cell in line.split("  ") if cell.strip()]
+        for line in format_dns(dns_report).splitlines()
+    ]
+    assert rows == [
+        ["HOST", "DNS ZONE", "NAMESERVERS", "CNAME TO", "A", "SAME ADDRESSES"],
+        ["cdn.test", "test", "a +1", "edge.test", "192.0.2.1 +1", "no"],
+        ["same.test", "test", "a", "-", "nxdomain", "yes"],
+        ["down.test", "servfail", "-", "-", "timeout", "-"],
+        ["192.0.2.9", "-", "-", "-", "-", "-"],
+    ]
+
+
+@pytest.mark.behaviour
+def test_format_resolvers_counts_failures_but_not_missing_names(dns_report: DnsReport) -> None:
+    assert format_resolvers(dns_report) == ("local 192.0.2.53 (2 of 9 lookups failed), 192.0.2.54")

@@ -9,6 +9,7 @@ from typing import Any
 from hartography import __version__
 from hartography.as2org import UpdateCheck
 from hartography.capture import CaptureResult
+from hartography.dns import CONCLUSIVE, DnsReport, HostDns, dns_record, sources_record
 from hartography.har import HostSummary
 from hartography.routing import (
     AddressOrigin,
@@ -28,7 +29,10 @@ UNATTRIBUTED = {
 
 
 def build_summary(
-    result: CaptureResult, hosts: list[HostSummary], routing: RoutingReport | None = None
+    result: CaptureResult,
+    hosts: list[HostSummary],
+    routing: RoutingReport | None = None,
+    dns: DnsReport | None = None,
 ) -> dict[str, Any]:
     """Return the JSON-ready summary of one capture.
 
@@ -40,13 +44,16 @@ def build_summary(
         Per-host summary of the HAR.
     routing : RoutingReport or None, default None
         AS numbers and organizations, or ``None`` when they were not looked up.
+    dns : DnsReport or None, default None
+        DNS of the hosts, or ``None`` when it was not looked up.
 
     Returns
     -------
     dict
         ``schema``, tool and browser versions, the URLs, the capture time, the HAR file name,
-        the routing datasets, one record per organization and one record per host. Times are
-        ISO 8601 in UTC. Without ``routing``, the fields that depend on it are ``None``.
+        the routing datasets, one record per organization, the DNS resolvers and one record per
+        host. Times are ISO 8601 in UTC. Without ``routing`` or ``dns``, the fields that depend
+        on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -58,7 +65,8 @@ def build_summary(
         "har": result.har_path.name,
         "routing": routing.sources if routing else None,
         "organizations": [_share_record(share) for share in routing.shares] if routing else None,
-        "hosts": [_host_record(host, routing) for host in hosts],
+        "dns": sources_record(dns) if dns else None,
+        "hosts": [_host_record(host, routing, dns) for host in hosts],
     }
 
 
@@ -102,7 +110,9 @@ def _origin_record(origin: AddressOrigin) -> dict[str, Any]:
     return record
 
 
-def _host_record(host: HostSummary, routing: RoutingReport | None) -> dict[str, Any]:
+def _host_record(
+    host: HostSummary, routing: RoutingReport | None, dns: DnsReport | None
+) -> dict[str, Any]:
     """Return one host as a JSON-ready dict.
 
     Parameters
@@ -111,12 +121,14 @@ def _host_record(host: HostSummary, routing: RoutingReport | None) -> dict[str, 
         The host to convert.
     routing : RoutingReport or None
         Origins of the host's addresses, or ``None`` when they were not looked up.
+    dns : DnsReport or None
+        DNS of the hosts, or ``None`` when it was not looked up.
 
     Returns
     -------
     dict
-        The host's fields, with TLS validity dates as ISO 8601 strings, and ``addresses``: the
-        origin of each server address.
+        The host's fields, with TLS validity dates as ISO 8601 strings, ``addresses``: the
+        origin of each server address, and ``dns``: what each resolver answered for its name.
     """
     record = asdict(host)
     record["server_ips"] = list(host.server_ips)
@@ -125,6 +137,7 @@ def _host_record(host: HostSummary, routing: RoutingReport | None) -> dict[str, 
         if routing
         else None
     )
+    record["dns"] = dns_record(dns.hosts[host.host]) if dns else None
     if host.tls is not None:
         for key in ("valid_from", "valid_to"):
             moment = getattr(host.tls, key)
@@ -253,6 +266,76 @@ def format_sources(routing: RoutingReport) -> str:
     failed = UpdateCheck.FAILED in routing.sources["update_check"].values()
     note = " (cached; could not check CAIDA for newer data)" if failed else ""
     return f"CAIDA prefix-to-AS {prefixes}; CAIDA AS2Org {release}{note}"
+
+
+def format_dns(dns: DnsReport) -> str:
+    """Return the DNS of the hosts as a plain-text table, one row per host.
+
+    Parameters
+    ----------
+    dns : DnsReport
+        DNS of the hosts.
+
+    Returns
+    -------
+    str
+        Columns HOST, DNS ZONE, NAMESERVERS, CNAME TO, A and SAME ADDRESSES, separated by two
+        spaces. All but the last are the first resolver's answers: CNAME TO is the end of the
+        CNAME chain, and DNS ZONE and A show the outcome of the lookup when it found nothing.
+        SAME ADDRESSES compares all resolvers: ``no`` when their A or AAAA sets differ, ``-``
+        when fewer than two gave an answer to compare.
+    """
+    header = ("HOST", "DNS ZONE", "NAMESERVERS", "CNAME TO", "A", "SAME ADDRESSES")
+    return _align(header, [_dns_cells(host) for host in dns.hosts.values()], numeric=set())
+
+
+def format_resolvers(dns: DnsReport) -> str:
+    """Return the DNS resolvers in one line.
+
+    Parameters
+    ----------
+    dns : DnsReport
+        DNS of the hosts.
+
+    Returns
+    -------
+    str
+        Name and address of each resolver, and how many of its lookups failed, if any did. No
+        data and NXDOMAIN are answers, not failures.
+    """
+    parts = []
+    for resolver in dns.resolvers:
+        outcomes = dns.outcomes(resolver)
+        failed = sum(count for outcome, count in outcomes.items() if outcome not in CONCLUSIVE)
+        label = " ".join(dict.fromkeys((resolver.name, resolver.address)))
+        note = f" ({failed} of {outcomes.total()} lookups failed)" if failed else ""
+        parts.append(f"{label}{note}")
+    return ", ".join(parts)
+
+
+def _dns_cells(host: HostDns) -> tuple[str, ...]:
+    """Return the row of one host in the DNS table.
+
+    Parameters
+    ----------
+    host : HostDns
+        DNS of the host.
+
+    Returns
+    -------
+    tuple of str
+        The cells, ``"-"`` where there is nothing to show.
+    """
+    if not host.results:
+        return (host.host, "-", "-", "-", "-", "-")
+    first = host.results[0]
+    zone = first.authority.zone or first.authority.outcome.value
+    alias_of = first.a.cname_chain[-1].target if first.a.cname_chain else "-"
+    addresses = _first_cell(first.a.addresses or (first.a.outcome.value,))
+    compared = {host.a_differs, host.aaaa_differs} - {None}
+    same = "no" if True in compared else "yes" if compared else "-"
+    nameservers = _first_cell(first.authority.nameservers)
+    return (host.host, zone, nameservers, alias_of, addresses, same)
 
 
 def _origin_cells(host: HostSummary, routing: RoutingReport) -> tuple[str, str]:
