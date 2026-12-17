@@ -29,6 +29,8 @@ papers came from the original tools, not from this package.
   terminal and as JSON.
 - 🏢 **Organizations**: the AS and organization behind every server IP, and the share of requests and
   bytes each one served, from CAIDA's data.
+- 🛰️ **Providers and Control**: which CDN or cloud served each request, on what evidence, and whether a
+  state, global or local network is behind it.
 - 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and nameservers of every host,
   and whether the resolvers agree.
 - 🔐 **TLS Checks of Our Own**: a separate handshake with each HTTPS server of the page says whether
@@ -110,6 +112,7 @@ add `--force`.
 | --- | --- |
 | [Commands and options](docs/options.md) | Every option with its default, examples and exit codes |
 | [AS numbers and organizations](docs/attribution.md) | How requests are attributed, and the CAIDA snapshots |
+| [Providers and control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
 | [DNS lookups](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |
 | [TLS probes](docs/tls.md) | The extra handshakes, the `PROBE` column and the trust store |
 | [Output files](docs/output.md) | What the HAR and the summary hold |
@@ -152,7 +155,7 @@ file does.
 
 ## 📊 Example Output
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 15:55 UTC). `--dns 1.1.1.1`
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 17:30 UTC). `--dns 1.1.1.1`
 makes Cloudflare's resolver the container's system resolver, so `system` and `cloudflare` are the
 same resolver here:
 
@@ -163,37 +166,48 @@ $ docker run --rm --ipc=host --dns 1.1.1.1 \
     hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
 page status: HTTP 200
-chromium 160.0.8195.19, 9 hosts, 79 requests, 1 failed, 1688335 bytes
+chromium 160.0.8195.19, 10 hosts, 80 requests, 2 failed, 1690842 bytes
 
 HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER                                          PROBE
-www.argentina.gob.ar           104.26.4.183     AS13335   Cloudflare, Inc.        56       0  779742  TLS 1.3  YE1                                             valid, 72d left
-www.googletagmanager.com       142.251.153.11   AS15169   Google LLC               2       0  382683  TLS 1.3  WR2                                             valid, 66d left
-static.botmaker.com            185.93.1.251     AS60068   Datacamp Limited         5       0  354637  TLS 1.3  YE2                                             valid, 61d left
-cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85158  QUIC     WE1                                             valid, 48d left
-fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               3       0   75808  QUIC     WR2                                             valid, 66d left
-fonts.googleapis.com           173.194.208.95   AS15169   Google LLC               6       0    9746  TLS 1.3  WR2                                             valid, 66d left
-www.google-analytics.com       142.251.186.113  AS15169   Google LLC               1       0     561  TLS 1.3  WR2                                             valid, 66d left
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               1       1       0  TLS 1.3  Sectigo Public Server Authentication CA DV R36  valid, 191d left
+www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  779746  TLS 1.3  YE1                                             valid, 72d left
+www.googletagmanager.com       142.251.154.11   AS15169   Google LLC               2       0  382793  TLS 1.3  WR2                                             valid, 66d left
+static.botmaker.com            185.93.1.246     AS60068   Datacamp Limited         5       0  354668  TLS 1.3  YE2                                             valid, 61d left
+cdnjs.cloudflare.com           104.17.24.14     AS13335   Cloudflare, Inc.         3       0   85156  QUIC     WE1                                             valid, 48d left
+fonts.gstatic.com              142.250.115.94   AS15169   Google LLC               3       1   75808  QUIC     WR2                                             valid, 66d left
+fonts.googleapis.com           142.250.114.95   AS15169   Google LLC               6       0    9746  TLS 1.3  WR2                                             valid, 66d left
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2364  TLS 1.3  Sectigo Public Server Authentication CA DV R36  valid, 191d left
+www.google-analytics.com       142.250.138.138  AS15169   Google LLC               1       0     561  TLS 1.3  WR2                                             valid, 66d left
 pagead2.googlesyndication.com  142.251.152.155  AS15169   Google LLC               2       0       0  QUIC     WR2                                             valid, 66d left
+storage.googleapis.com         -                -         -                        0       1       0  -        -                                               -
 
 ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   74.7  864900     51.2
-Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.7  468798     27.8
-Datacamp Limited           GB             AS60068 CDN77                          5    6.3  354637     21.0
-Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         1    1.3       0      0.0
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  864902     51.2
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.5  468908     27.7
+Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354668     21.0
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.5    2364      0.1
+
+PROVIDER          KIND        REQUESTS  REQ %   BYTES  BYTES %  ALSO SUGGESTED
+Cloudflare        CDN               59   73.8  864902     51.2  -
+Google            CDN, cloud        16   20.0  471272     27.9  -
+CDN77 (Datacamp)  CDN                5    6.2  354668     21.0  Google (5), bunny.net (5)
+
+CONTROL  NETWORKS       REQUESTS  REQ %    BYTES  BYTES %
+global   Cloudflare +2        80  100.0  1690842    100.0
 
 HOST                           DNS ZONE               NAMESERVERS                    CNAME TO                   A                   SAME ADDRESSES
 www.argentina.gob.ar           argentina.gob.ar       michelle.ns.cloudflare.com +1  -                          104.26.4.183 +2     yes
 www.googletagmanager.com       googletagmanager.com   ns1.google.com +3              -                          142.251.150.11 +7   yes
-static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  169.150.236.106     no
+static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  185.93.1.247        no
 cdnjs.cloudflare.com           cdnjs.cloudflare.com   dylan.ns.cloudflare.com +1     -                          104.17.24.14 +1     yes
-fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          142.251.116.94      no
-fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          192.179.22.95       no
-www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          172.253.156.100 +5  no
+fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          142.250.26.94       no
+fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          142.250.115.95      no
 go.botmaker.com                botmaker.com           pdns07.domaincontrol.com +1    -                          35.190.124.183      yes
+www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          142.250.115.100 +5  no
 pagead2.googlesyndication.com  googlesyndication.com  ns1.google.com +3              -                          142.251.150.155 +7  yes
+storage.googleapis.com         googleapis.com         ns1.google.com +3              -                          142.250.114.207 +5  no
 
 Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-16; CAIDA AS2Org 2026-12-01
+Country: AR, from the domain .ar
 DNS:     system 1.1.1.1, cloudflare 1.1.1.1, google 8.8.8.8, quad9 9.9.9.9
 Probes:  own TLS handshakes with 9 servers; trust store: OpenSSL default (/usr/lib/ssl/cert.pem, /usr/lib/ssl/certs)
 HAR:     /out/www.argentina.gob.ar.har
@@ -201,7 +215,11 @@ Summary: /out/www.argentina.gob.ar.summary.json
 ```
 
 `fonts.gstatic.com` shows why DNS and hosting are kept apart: Chromium was served by
-`172.217.72.94`, an address that none of the lookups made after the page loaded returned.
+`142.250.115.94`, an address that none of the lookups made after the page loaded returned.
+
+`static.botmaker.com` shows conflicting evidence. Its address belongs to CDN77, while its CNAME and
+headers point to bunny.net, and another header to Google. CDN77 counts as the provider because
+[the address decides](docs/providers-and-control.md#providers).
 
 `QUIC` in the TLS column means that the response came over HTTP/3. See
 [the `TLS` column](docs/output.md#the-tls-column).

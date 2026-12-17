@@ -32,6 +32,10 @@ jobs:
         run: |
           uv run --locked ruff check .
           uv run --locked ruff format --check .
+      - name: The wheel holds the list of networks
+        run: |
+          uv build --out-dir "$RUNNER_TEMP/dist"
+          unzip -p "$RUNNER_TEMP"/dist/*.whl hartography/networks.toml | cmp - src/hartography/networks.toml
       - name: Validate CITATION.cff
         run: uvx --from cffconvert==2.0.0 cffconvert --validate
       - name: Playwright pin matches the base image tag
@@ -128,6 +132,11 @@ jobs:
           tags: hartography:ci
       - name: The image prints its version
         run: docker run --rm hartography:ci --version
+      - name: The image holds the list of networks
+        run: |
+          docker run --rm --network none --entrypoint python hartography:ci \
+            -c 'from hartography.rules import load_rules; print(load_rules().sha256)' > image.sha256
+          test "$(cat image.sha256)" = "$(sha256sum src/hartography/networks.toml | cut -d' ' -f1)"
       - name: Chromium starts inside the image
         run: |
           docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
@@ -174,6 +183,8 @@ jobs:
           print(json.dumps([summary["routing"], summary["organizations"]], indent=2))
           assert set(summary["routing"]["update_check"].values()) == {sys.argv[1]}
           assert summary["organizations"][0]["attribution"] == "organization"
+          assert sum(row["requests"] for row in summary["providers"]) == summary["hosts"][0]["requests"]
+          assert sum(row["requests"] for row in summary["control"]) == summary["hosts"][0]["requests"]
           PY
           }
           if ! run; then

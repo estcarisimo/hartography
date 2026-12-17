@@ -12,6 +12,7 @@ from hartography import __version__
 from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserUnavailableError, inspect_chromium
 from hartography.capture import CaptureError, capture, normalize_url
+from hartography.control import classify_control, parse_country, site_country
 from hartography.dns import (
     DEFAULT_TIMEOUT,
     Resolver,
@@ -21,14 +22,19 @@ from hartography.dns import (
     parse_resolver,
 )
 from hartography.har import load_har, summarize
+from hartography.providers import identify_providers
 from hartography.routing import RoutingData, default_cache_dir, load_routing
+from hartography.rules import load_rules
 from hartography.summary import (
     build_summary,
+    format_control,
     format_dns,
     format_page_status,
     format_probes,
+    format_providers,
     format_resolvers,
     format_shares,
+    format_site_country,
     format_sources,
     format_table,
     write_summary,
@@ -192,6 +198,14 @@ def capture_command(
             help="Directory for CAIDA's routing data (default: ~/.cache/hartography).",
         ),
     ] = None,
+    country: Annotated[
+        str | None,
+        typer.Option(
+            "--site-country",
+            help="Country that the site serves, as a two-letter ISO code, to tell local networks "
+            "from foreign ones (default: from the page's country-code domain).",
+        ),
+    ] = None,
     no_dns: Annotated[
         bool,
         typer.Option("--no-dns", help="Do not send the page's host names to DNS resolvers."),
@@ -248,6 +262,8 @@ def capture_command(
         Use only routing data that is already cached.
     cache_dir : pathlib.Path or None
         Directory for the routing data.
+    country : str or None
+        Country that the site serves, or ``None`` to take it from the page's domain.
     no_dns : bool
         Do not look up the DNS records of the page's hosts.
     dns_resolver : list of str or None
@@ -264,7 +280,8 @@ def capture_command(
     ------
     typer.BadParameter
         If the URL is not HTTP(S), ``--no-routing``, ``--no-dns`` or ``--no-tls-probe`` is
-        combined with an option for what it turns off, or a resolver is unknown or repeated.
+        combined with an option for what it turns off, the country is not an ISO code, or a
+        resolver is unknown or repeated.
     typer.Exit
         With code 1 when an output file exists without ``--force``, the system has no DNS
         resolver configured or no CA certificates, the routing data cannot be loaded, Chromium
@@ -276,8 +293,15 @@ def capture_command(
         target = normalize_url(url)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="URL") from error
-    if no_routing and (routing_date is not None or routing_offline):
-        raise typer.BadParameter("--no-routing excludes --routing-date and --routing-offline")
+    if no_routing and (routing_date is not None or routing_offline or country is not None):
+        raise typer.BadParameter(
+            "--no-routing excludes --routing-date, --routing-offline and --site-country"
+        )
+    rules = load_rules()
+    try:
+        chosen_country = parse_country(country, rules) if country is not None else None
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--site-country") from error
     if no_dns and (dns_resolver or dns_timeout is not None):
         raise typer.BadParameter("--no-dns excludes --dns-resolver and --dns-timeout")
     if no_tls_probe and tls_timeout is not None:
@@ -328,7 +352,18 @@ def capture_command(
         if trust_store
         else None
     )
-    write_summary(build_summary(result, hosts, routing, dns, tls), summary_path)
+    providers = identify_providers(entries, routing, dns, rules) if routing else None
+    control = (
+        classify_control(
+            entries,
+            routing,
+            site_country(urlsplit(result.final_url).hostname, rules, chosen=chosen_country),
+            rules,
+        )
+        if routing
+        else None
+    )
+    write_summary(build_summary(result, hosts, routing, dns, tls, providers, control), summary_path)
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -345,11 +380,19 @@ def capture_command(
     if routing:
         typer.echo(format_shares(routing.shares))
         typer.echo("")
+    if providers:
+        typer.echo(format_providers(providers))
+        typer.echo("")
+    if control:
+        typer.echo(format_control(control))
+        typer.echo("")
     if dns:
         typer.echo(format_dns(dns))
         typer.echo("")
     if routing:
         typer.echo(f"Routing: {format_sources(routing)}")
+    if control:
+        typer.echo(f"Country: {format_site_country(control)}")
     if dns:
         typer.echo(f"DNS:     {format_resolvers(dns)}")
     if tls:

@@ -6,7 +6,7 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
 reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with AS,
-organization and DNS lookups, and TLS probes) exist; the report does not yet.
+organization, provider, control and DNS lookups, and TLS probes) exist; the report does not yet.
 
 ## Layout
 
@@ -20,16 +20,21 @@ organization and DNS lookups, and TLS probes) exist; the report does not yet.
 | `src/hartography/har.py` | Reads a HAR, sanitizes it and summarizes it per host |
 | `src/hartography/as2org.py` | Downloads, caches and reads CAIDA AS2Org (AS → organization) |
 | `src/hartography/routing.py` | IP → AS with `originet`; requests and bytes per organization |
+| `src/hartography/networks.toml` | Known networks: ASes, control category, provider rules, sources |
+| `src/hartography/rules.py` | Reads and checks `networks.toml` |
+| `src/hartography/providers.py` | CDN or cloud of each request, with its evidence and conflicts |
+| `src/hartography/control.py` | Country of the site; state, global, local or foreign networks |
 | `src/hartography/dns.py` | CNAME chain, A, AAAA, TTLs and zone of each host, per resolver |
 | `src/hartography/tls.py` | Own TLS handshakes: certificate, validation and versions per server |
 | `src/hartography/summary.py` | Summary JSON and the terminal tables |
 | `tests/sites.py` | Local HTTP, HTTPS and TLS servers with throwaway CAs |
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
 | `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
+| `tests/rules_data.py` | Synthetic `networks.toml` for provider and control tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, attribution, DNS, TLS probes, output files, sandbox |
+| `docs/` | Reference, one topic per file: options, attribution, providers and control, DNS, TLS probes, output files, sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -66,6 +71,9 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   test.
 - Attribution is per HAR entry, by the entry's own server address, never by a later DNS lookup.
   What the data does not say is reported as unknown; `docs/attribution.md` has the rule.
+- A provider comes from the address. Names and headers only suggest one, and conflicts are reported.
+- Every entry and rule in `networks.toml` has a public source that was opened on its `checked` day;
+  leave out what cannot be sourced. Bump `version` on every change. `regional` needs a list entry.
 - DNS results describe DNS only. No resolver stands in for another: each failure is recorded for
   the resolver it happened to.
 - `tls` in the summary is what Chromium saw; `tls_probes` is Hartography's own handshake. Never fill

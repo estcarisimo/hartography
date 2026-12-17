@@ -23,10 +23,11 @@ Run these commands from the clone. If you installed with pip, leave out `uv run`
 | `--settle` | 2 | Seconds to keep recording after the load event |
 | `--ignore-https-errors` | off | Load a page whose certificate Chromium rejects |
 | `--force` | off | Overwrite an earlier capture of the same host |
-| `--no-routing` | off | Do not look up [AS numbers and organizations](attribution.md) |
+| `--no-routing` | off | Do not look up [AS numbers and organizations](attribution.md), nor [providers and control](providers-and-control.md) |
 | `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
 | `--routing-offline` | off | Use only routing data that is already cached |
 | `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
+| `--site-country` | from the page's domain | [Country that the site serves](providers-and-control.md#the-country-of-the-site), as a two-letter ISO code |
 | `--no-dns` | off | Do not look up the [DNS records](dns.md) of the page's hosts |
 | `--dns-resolver` | all four | `system`, `cloudflare`, `google`, `quad9` or an IP address; repeat it for several |
 | `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
@@ -35,7 +36,7 @@ Run these commands from the clone. If you installed with pip, leave out `uv run`
 
 These options cannot be combined:
 
-- `--no-routing` with `--routing-date` or `--routing-offline`
+- `--no-routing` with `--routing-date`, `--routing-offline` or `--site-country`
 - `--no-dns` with `--dns-resolver` or `--dns-timeout`
 - `--no-tls-probe` with `--tls-timeout`
 
@@ -76,6 +77,9 @@ uv run hartography capture example.com -o out --force --routing-date 2026-11-30
 
 # Use only routing data that an earlier run downloaded
 uv run hartography capture example.com -o out --force --routing-offline
+
+# Say which country the site serves, to tell local networks from foreign ones
+uv run hartography capture example.com -o out --force --site-country US
 
 # Do not send the page's host names to any DNS resolver
 uv run hartography capture example.com -o out --force --no-dns

@@ -24,6 +24,10 @@ are removed. Other headers, sizes, server IPs and TLS details are kept.
 - **`organizations`** has the requests, bytes and shares (fractions from 0 to 1) per
   [organization](attribution.md).
 - **`routing`** has the snapshots used, with their dates and URLs, and `update_check`.
+- **`providers`** and **`control`** have the requests, bytes and shares per
+  [provider and per control category](providers-and-control.md). Those of each host also have the
+  evidence for the provider. `site_country` is the country that `local` refers to, and `rules`
+  identifies the list that was used.
 - **The host's `dns`** has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with
   the UTC time of each query, and `a_differs` and `aaaa_differs`. Hosts that are not DNS names have
   the reason under `skipped`.
@@ -32,8 +36,8 @@ are removed. Other headers, sizes, server IPs and TLS details are kept.
   port. The TLS details above are Chromium's.
 - **The top-level `tls_probes`** has the trust store, the timeout and how the probes ended.
 
-Fields the browser did not report are `null`, and so are the routing fields with `--no-routing`,
-the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
+Fields the browser did not report are `null`. So are the routing, provider and control fields with
+`--no-routing`, the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
 
 ## The `TLS` column
 
