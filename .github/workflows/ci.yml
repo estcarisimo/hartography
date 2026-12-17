@@ -75,11 +75,6 @@ jobs:
       - run: uv sync --locked
       - name: Install Playwright's Chromium
         run: uv run playwright install --with-deps chromium
-      - name: DIAGNOSTIC sandbox without the AppArmor profile
-        run: |
-          . /etc/os-release; echo "$PRETTY_NAME"; uname -r
-          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone || true
-          uv run hartography doctor 2>&1 | cut -c1-200 | grep -E "^Chromium|^chromium|FATAL" || true
       - name: Let Chromium create the user namespaces of its sandbox
         run: |
           sudo cp security/apparmor-chromium /etc/apparmor.d/hartography-chromium
@@ -137,11 +132,6 @@ jobs:
         run: |
           docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
             hartography:ci doctor
-      - name: DIAGNOSTIC sandbox in Docker
-        run: |
-          docker version --format '{{.Server.Version}}'; docker info --format '{{.SecurityOptions}}'
-          docker run --rm --ipc=host hartography:ci doctor 2>&1 | cut -c1-200 | grep -E "^Chromium|^chromium|FATAL" || true
-          id -u
       - name: The image captures a live page into a mounted directory
         run: |
           mkdir -p capture

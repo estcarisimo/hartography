@@ -255,17 +255,18 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of example.com from the container in CI (GitHub Actions run 49909354108,
-December 16, 2026):
+A capture of example.com from the container in CI (GitHub Actions run 49939296580,
+December 17, 2026 UTC):
 
 ```console
-$ docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+$ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+    --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
     hartography:ci capture example.com
 https://example.com/ -> https://example.com/
-chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2146 bytes
+chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2145 bytes
 
 HOST         IPS             REQUESTS  FAILED  BYTES  TLS   ISSUER
-example.com  172.66.147.243         2       0   2146  QUIC  Cloudflare TLS Issuing ECC CA 3
+example.com  172.66.147.243         2       0   2145  QUIC  Cloudflare TLS Issuing ECC CA 3
 
 HAR:     /out/example.com.har
 Summary: /out/example.com.summary.json
