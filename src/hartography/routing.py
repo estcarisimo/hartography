@@ -21,7 +21,7 @@ from hartography.as2org import (
     UpdateCheck,
     load_as_organizations,
 )
-from hartography.har import entry_bytes, is_failed, request_host, server_ip
+from hartography.har import answered, entry_bytes, server_ip
 
 logger = logging.getLogger(__name__)
 
@@ -129,11 +129,14 @@ class RoutingReport:
         Origin of every server address in the capture.
     shares : list of OrganizationShare
         Requests and bytes per organization, the most bytes first.
+    as_organizations : Mapping of int to Organization
+        Organization of each origin AS that has one.
     """
 
     sources: dict[str, Any]
     origins: Mapping[str, AddressOrigin]
     shares: list[OrganizationShare]
+    as_organizations: Mapping[int, Organization]
 
 
 class RoutingData:
@@ -229,13 +232,20 @@ class RoutingData:
         RoutingReport
             Sources, origins and shares.
         """
-        answered = [
-            entry for entry in entries if request_host(entry) is not None and not is_failed(entry)
-        ]
-        addresses = [address for entry in answered if (address := server_ip(entry)) is not None]
+        responses = answered(entries)
+        addresses = [address for entry in responses if (address := server_ip(entry)) is not None]
         origins = self.locate(addresses)
+        known = self._as_organizations.organizations
         return RoutingReport(
-            sources=self.sources(), origins=origins, shares=_shares(answered, origins)
+            sources=self.sources(),
+            origins=origins,
+            shares=_shares(responses, origins),
+            as_organizations={
+                system.asn: known[system.asn]
+                for origin in origins.values()
+                for system in origin.ases
+                if system.asn in known
+            },
         )
 
 
@@ -264,16 +274,16 @@ def attribute(origin: AddressOrigin | None) -> Attribution:
 
 
 def _shares(
-    answered: Iterable[Mapping[str, Any]], origins: Mapping[str, AddressOrigin]
+    responses: Iterable[Mapping[str, Any]], origins: Mapping[str, AddressOrigin]
 ) -> list[OrganizationShare]:
     """Add up requests and bytes per organization, each entry by its own server address.
 
     Parameters
     ----------
-    answered : Iterable of Mapping
+    responses : Iterable of Mapping
         HAR entries for HTTP(S) requests that got a response.
     origins : Mapping of str to AddressOrigin
-        Origin of every server address in ``answered``.
+        Origin of every server address in ``responses``.
 
     Returns
     -------
@@ -283,7 +293,7 @@ def _shares(
     requests: dict[tuple[Attribution, tuple[Organization, ...]], int] = {}
     sizes: dict[tuple[Attribution, tuple[Organization, ...]], int] = {}
     ases: dict[tuple[Attribution, tuple[Organization, ...]], set[AutonomousSystem]] = {}
-    for entry in answered:
+    for entry in responses:
         address = server_ip(entry)
         origin = origins[address] if address is not None else None
         attribution = attribute(origin)

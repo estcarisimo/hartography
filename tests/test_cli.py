@@ -379,7 +379,7 @@ def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path
         "3400",
         "73.9",
     ]
-    assert lines[-5].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
+    assert lines[-6].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
     assert [row["transfer_bytes"] for row in summary["organizations"]] == [3400, 1200]
     assert summary["routing"]["as_to_organization"]["date"] == "2026-12-01"
@@ -399,6 +399,62 @@ def test_capture_without_routing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     assert "ORGANIZATION" not in result.stdout
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
     assert (summary["routing"], summary["organizations"]) == (None, None)
+    for key in ("rules", "site_country", "providers", "control"):
+        assert summary[key] is None
+    assert (summary["hosts"][0]["providers"], summary["hosts"][0]["control"]) == (None, None)
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("options", "site", "line", "control"),
+    [
+        (
+            [],
+            {"country": None, "source": "not_a_cctld", "tld": "test"},
+            "Country: unknown, because the host name does not end in a country-code domain",
+            ["registration_country_unknown", "site_country_unknown"],
+        ),
+        (
+            ["--site-country", "us"],
+            {"country": "US", "source": "option", "tld": "test"},
+            "Country: US, from --site-country",
+            ["registration_country_unknown", None],
+        ),
+    ],
+)
+def test_capture_reports_providers_and_control(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    options: list[str],
+    site: dict[str, str | None],
+    line: str,
+    control: list[str | None],
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert result.exit_code == 0, result.output
+    assert re.search(r"^PROVIDER .*\nunknown \(no rule\)", result.stdout, re.MULTILINE)
+    assert re.search(r"^CONTROL ", result.stdout, re.MULTILINE)
+    assert line in result.stdout
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert summary["schema"] == 1
+    assert summary["rules"]["file"] == "networks.toml"
+    assert summary["site_country"] == site
+    assert [(row["basis"], row["request_share"]) for row in summary["providers"]] == [
+        ("no_rule", 1.0)
+    ]
+    assert [row["unknown_reason"] for row in summary["control"]] == control
+    assert summary["hosts"][0]["providers"][0]["basis"] == "no_rule"
+    assert summary["hosts"][0]["control"][0]["ases"][0]["asn"] == 64498
+
+
+@pytest.mark.behaviour
+def test_capture_rejects_a_country_that_is_not_an_iso_code(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app, ["capture", "www.example.test", "-o", str(tmp_path), "--site-country", "UK"]
+    )
+    assert result.exit_code == 2
+    assert "did you mean GB" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
 
 
 @pytest.mark.behaviour
@@ -457,7 +513,10 @@ def test_capture_passes_the_routing_options_through(
 
 
 @pytest.mark.behaviour
-@pytest.mark.parametrize("extra", [["--routing-date", "2026-11-30"], ["--routing-offline"]])
+@pytest.mark.parametrize(
+    "extra",
+    [["--routing-date", "2026-11-30"], ["--routing-offline"], ["--site-country", "AR"]],
+)
 def test_capture_rejects_routing_options_with_no_routing(tmp_path: Path, extra: list[str]) -> None:
     result = runner.invoke(
         app, ["capture", "www.example.test", "-o", str(tmp_path), "--no-routing", *extra]

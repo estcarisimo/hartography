@@ -9,8 +9,10 @@ from typing import Any
 from hartography import __version__
 from hartography.as2org import UpdateCheck
 from hartography.capture import CaptureResult
+from hartography.control import Control, ControlReport, ControlVerdict, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, DnsReport, HostDns, dns_record, sources_record
 from hartography.har import HostSummary
+from hartography.providers import ProviderBasis, ProviderReport, ProviderShare
 from hartography.routing import (
     AddressOrigin,
     Attribution,
@@ -29,6 +31,20 @@ UNATTRIBUTED = {
     Attribution.NO_ADDRESS: "unknown (no server address)",
 }
 
+UNKNOWN_PROVIDER = {
+    ProviderBasis.NO_RULE: "unknown (no rule)",
+    ProviderBasis.NO_PREFIX: "unknown (no covering prefix)",
+    ProviderBasis.NO_ADDRESS: "unknown (no server address)",
+}
+UNKNOWN_CONTROL = {
+    UnknownReason.NO_ADDRESS: "unknown (no server address)",
+    UnknownReason.NO_PREFIX: "unknown (no covering prefix)",
+    UnknownReason.ORIGIN_ASES_DIFFER: "unknown (origin ASes differ)",
+    UnknownReason.SITE_COUNTRY_UNKNOWN: "unknown (site country unknown)",
+    UnknownReason.REGISTRATION_COUNTRY_UNKNOWN: "unknown (registration country unknown)",
+}
+KIND_NAMES = {"cdn": "CDN", "cloud": "cloud"}
+
 
 def build_summary(
     result: CaptureResult,
@@ -36,6 +52,8 @@ def build_summary(
     routing: RoutingReport | None = None,
     dns: DnsReport | None = None,
     tls: TlsReport | None = None,
+    providers: ProviderReport | None = None,
+    control: ControlReport | None = None,
 ) -> dict[str, Any]:
     """Return the JSON-ready summary of one capture.
 
@@ -51,14 +69,20 @@ def build_summary(
         DNS of the hosts, or ``None`` when it was not looked up.
     tls : TlsReport or None, default None
         Hartography's own TLS handshakes, or ``None`` when they were not made.
+    providers : ProviderReport or None, default None
+        CDN or cloud of every request, or ``None`` without ``routing``.
+    control : ControlReport or None, default None
+        Who controls the network behind every request, or ``None`` without ``routing``.
 
     Returns
     -------
     dict
         ``schema``, tool and browser versions, the URLs, the page's HTTP status, the capture
-        time, the HAR file name, the routing datasets, one record per organization, the DNS
-        resolvers, how the TLS probes were made and one record per host. Times are ISO 8601 in
-        UTC. Without ``routing``, ``dns`` or ``tls``, the fields that depend on it are ``None``.
+        time, the HAR file name, the routing datasets, one record per organization, the rules
+        for providers and control, the country of the site, one record per provider and per
+        control category, the DNS resolvers, how the TLS probes were made and one record per
+        host. Times are ISO 8601 in UTC. Without ``routing``, ``dns``, ``tls``, ``providers`` or
+        ``control``, the fields that depend on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -71,9 +95,13 @@ def build_summary(
         "har": result.har_path.name,
         "routing": routing.sources if routing else None,
         "organizations": [_share_record(share) for share in routing.shares] if routing else None,
+        "rules": providers.rules.to_record() if providers else None,
+        "site_country": control.site_record() if control else None,
+        "providers": providers.to_records() if providers else None,
+        "control": control.to_records() if control else None,
         "dns": sources_record(dns) if dns else None,
         "tls_probes": tls.to_record() if tls else None,
-        "hosts": [_host_record(host, routing, dns, tls) for host in hosts],
+        "hosts": [_host_record(host, routing, dns, tls, providers, control) for host in hosts],
     }
 
 
@@ -122,6 +150,8 @@ def _host_record(
     routing: RoutingReport | None,
     dns: DnsReport | None,
     tls: TlsReport | None,
+    providers: ProviderReport | None,
+    control: ControlReport | None,
 ) -> dict[str, Any]:
     """Return one host as a JSON-ready dict.
 
@@ -135,13 +165,18 @@ def _host_record(
         DNS of the hosts, or ``None`` when it was not looked up.
     tls : TlsReport or None
         Hartography's own TLS handshakes, or ``None`` when they were not made.
+    providers : ProviderReport or None
+        CDN or cloud of every request, or ``None`` when it was not identified.
+    control : ControlReport or None
+        Who controls the networks, or ``None`` when it was not classified.
 
     Returns
     -------
     dict
         The host's fields, with TLS validity dates as ISO 8601 strings, ``addresses``: the
-        origin of each server address, ``dns``: what each resolver answered for its name, and
-        ``tls_probes``: Hartography's own handshakes, one per port. ``tls`` is what Chromium saw.
+        origin of each server address, ``providers`` with their evidence, ``control``, ``dns``:
+        what each resolver answered for its name, and ``tls_probes``: Hartography's own
+        handshakes, one per port. ``tls`` is what Chromium saw.
     """
     record = asdict(host)
     record["server_ips"] = list(host.server_ips)
@@ -150,6 +185,8 @@ def _host_record(
         if routing
         else None
     )
+    record["providers"] = providers.host_records(host.host) if providers else None
+    record["control"] = control.host_records(host.host) if control else None
     record["dns"] = dns_record(dns.hosts[host.host]) if dns else None
     record["tls_probes"] = [probe.to_record() for probe in tls.for_host(host.host)] if tls else None
     if host.tls is not None:
@@ -291,6 +328,99 @@ def format_shares(shares: list[OrganizationShare]) -> str:
         for share in shares
     ]
     return _align(header, rows, numeric=set(header[3:]))
+
+
+def format_providers(providers: ProviderReport) -> str:
+    """Return the share of each provider as a plain-text table.
+
+    Parameters
+    ----------
+    providers : ProviderReport
+        CDN or cloud of every request.
+
+    Returns
+    -------
+    str
+        Columns PROVIDER, KIND, REQUESTS, REQ %, BYTES, BYTES % and ALSO SUGGESTED, separated by
+        two spaces. PROVIDER is who the server address belongs to. ALSO SUGGESTED names the other
+        providers that names or headers point to, each with its number of requests.
+    """
+    header = ("PROVIDER", "KIND", "REQUESTS", "REQ %", "BYTES", "BYTES %", "ALSO SUGGESTED")
+    rows = [
+        (
+            _provider_label(share),
+            " / ".join(
+                ", ".join(KIND_NAMES[kind] for kind in network.provider_kinds)
+                for network in share.match.providers
+            )
+            or "-",
+            str(share.traffic.requests),
+            _percent(share.traffic.request_share),
+            str(share.traffic.transfer_bytes),
+            _percent(share.traffic.byte_share),
+            ", ".join(f"{network.name} ({count})" for network, count in share.suggestions.items())
+            if share.match.providers and share.suggestions
+            else "-",
+        )
+        for share in providers.shares
+    ]
+    return _align(header, rows, numeric=set(header[2:6]))
+
+
+def format_control(control: ControlReport) -> str:
+    """Return the share of each control category as a plain-text table.
+
+    Parameters
+    ----------
+    control : ControlReport
+        Who controls the network behind every request.
+
+    Returns
+    -------
+    str
+        Columns CONTROL, NETWORKS, REQUESTS, REQ %, BYTES and BYTES %, separated by two spaces.
+        NETWORKS shows the first network and how many more there are.
+    """
+    header = ("CONTROL", "NETWORKS", "REQUESTS", "REQ %", "BYTES", "BYTES %")
+    rows = [
+        (
+            _control_label(share.verdict, control.site.country),
+            _first_cell(
+                tuple(dict.fromkeys(system.name or f"AS{system.asn}" for system in share.ases))
+            ),
+            str(share.traffic.requests),
+            _percent(share.traffic.request_share),
+            str(share.traffic.transfer_bytes),
+            _percent(share.traffic.byte_share),
+        )
+        for share in control.shares
+    ]
+    return _align(header, rows, numeric=set(header[2:]))
+
+
+def format_site_country(control: ControlReport) -> str:
+    """Return the country that the site serves, and where it comes from, in one line.
+
+    Parameters
+    ----------
+    control : ControlReport
+        Who controls the networks, with the country of the site.
+
+    Returns
+    -------
+    str
+        The country, or why it is unknown and the option that sets it.
+    """
+    site = control.site
+    if site.source is CountrySource.OPTION:
+        return f"{site.country}, from --site-country"
+    if site.source is CountrySource.CCTLD:
+        return f"{site.country}, from the domain .{site.tld}"
+    if site.source is CountrySource.GENERIC_CCTLD:
+        why = f".{site.tld} is used by sites of any country"
+    else:
+        why = "the host name does not end in a country-code domain"
+    return f"unknown, because {why}; set it with --site-country"
 
 
 def format_sources(routing: RoutingReport) -> str:
@@ -498,6 +628,53 @@ def _label(attribution: Attribution, names: list[str]) -> str:
         The names joined with ``" / "``, or why the organization is unknown.
     """
     return UNATTRIBUTED.get(attribution) or " / ".join(names)
+
+
+def _provider_label(share: ProviderShare) -> str:
+    """Return the PROVIDER column for one share.
+
+    Parameters
+    ----------
+    share : ProviderShare
+        The share.
+
+    Returns
+    -------
+    str
+        The providers that own the address, or ``unknown`` with the reason or the suggestions.
+    """
+    if share.match.providers:
+        return " / ".join(network.name for network in share.match.providers)
+    if share.match.basis is ProviderBasis.SUGGESTED_ONLY:
+        names = " / ".join(network.name for network in share.match.suggested)
+        return f"unknown (suggested: {names})"
+    return UNKNOWN_PROVIDER[share.match.basis]
+
+
+def _control_label(verdict: ControlVerdict, country: str | None) -> str:
+    """Return the CONTROL column for one category.
+
+    Parameters
+    ----------
+    verdict : ControlVerdict
+        The category.
+    country : str or None
+        The country that the site serves.
+
+    Returns
+    -------
+    str
+        The category, with the country for state and local networks and the reason for unknown.
+    """
+    if verdict.reason:
+        return UNKNOWN_CONTROL[verdict.reason]
+    if verdict.control is Control.STATE:
+        return f"state ({verdict.state})"
+    if verdict.control is Control.LOCAL:
+        return f"local ({country})"
+    if verdict.control is Control.FOREIGN_NOT_CLASSIFIED:
+        return "foreign, not classified"
+    return verdict.control.value
 
 
 def _percent(share: float | None) -> str:

@@ -1,12 +1,15 @@
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from routing_data import synthetic_routing
+from rules_data import synthetic_rules
 
 from hartography import __version__
 from hartography.as2org import Organization
 from hartography.capture import CaptureResult
+from hartography.control import CountrySource, SiteCountry, classify_control
 from hartography.dns import (
     AddressLookup,
     CnameRecord,
@@ -19,13 +22,17 @@ from hartography.dns import (
     ZoneLookup,
 )
 from hartography.har import HostSummary, TlsDetails
+from hartography.providers import identify_providers
 from hartography.routing import Attribution, AutonomousSystem, OrganizationShare, RoutingReport
 from hartography.summary import (
     build_summary,
+    format_control,
     format_dns,
     format_probes,
+    format_providers,
     format_resolvers,
     format_shares,
+    format_site_country,
     format_sources,
     format_table,
     write_summary,
@@ -77,6 +84,10 @@ def test_build_summary() -> None:
         "har": "www.example.test.har",
         "routing": None,
         "organizations": None,
+        "rules": None,
+        "site_country": None,
+        "providers": None,
+        "control": None,
         "dns": None,
         "tls_probes": None,
     }
@@ -88,6 +99,8 @@ def test_build_summary() -> None:
         "server_ips": ["198.51.100.7", "2001:db8::7"],
         "tls": None,
         "addresses": None,
+        "providers": None,
+        "control": None,
         "dns": None,
         "tls_probes": None,
     }
@@ -280,6 +293,7 @@ def test_format_sources(check: str, note: str) -> None:
         },
         origins={},
         shares=[],
+        as_organizations={},
     )
     assert format_sources(report) == (
         "CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-14; CAIDA AS2Org 2026-12-01" + note
@@ -421,3 +435,79 @@ def test_format_probes(tls_report: TlsReport) -> None:
     target = ProbeTarget("cdn.example.test", 8443, "192.0.2.1")
     one = TlsReport("the CAs", 5.0, RESULT.started_at, {target: tls_report.probes[target]})
     assert format_probes(one) == "own TLS handshakes with 1 server; trust store: the CAs"
+
+
+@pytest.mark.behaviour
+def test_format_providers_shows_the_unknown_share_and_the_conflicts(tmp_path: Path) -> None:
+    conflicting = {
+        "request": {"url": "https://www.site.test/"},
+        "response": {
+            "status": 200,
+            "_transferSize": 60,
+            "headers": [{"name": "Server", "value": "ExCloud storage"}],
+        },
+        "serverIPAddress": "192.0.2.1",
+    }
+    entries = [
+        conflicting,
+        _entry("www.site.test", "192.0.2.1", 10),
+        _entry("www.site.test", "198.51.100.7", 20),
+        _entry("a.excdn.test", "198.51.100.7", 6),
+        _entry("www.site.test", "10.0.0.1", 4),
+    ]
+    routing = synthetic_routing(tmp_path).report(entries)
+    report = identify_providers(entries, routing, None, synthetic_rules())
+    rows = [re.split(" {2,}", line) for line in format_providers(report).splitlines()]
+    assert rows == [
+        ["PROVIDER", "KIND", "REQUESTS", "REQ %", "BYTES", "BYTES %", "ALSO SUGGESTED"],
+        ["Example CDN", "CDN", "2", "40.0", "70", "70.0", "Example Cloud (1)"],
+        ["unknown (no rule)", "-", "1", "20.0", "20", "20.0", "-"],
+        ["unknown (suggested: Example CDN)", "-", "1", "20.0", "6", "6.0", "-"],
+        ["unknown (no covering prefix)", "-", "1", "20.0", "4", "4.0", "-"],
+    ]
+
+
+@pytest.mark.behaviour
+def test_format_control_labels(tmp_path: Path) -> None:
+    entries = [
+        _entry("www.site.test", "192.0.2.200", 50),
+        _entry("www.site.test", "192.0.2.1", 30),
+        _entry("www.site.test", "2001:db8:1::1", 15),
+        _entry("www.site.test", "198.51.100.7", 5),
+    ]
+    routing = synthetic_routing(tmp_path).report(entries)
+    site = SiteCountry("AR", CountrySource.CCTLD, "ar")
+    report = classify_control(entries, routing, site, synthetic_rules())
+    assert [line.split("  ")[0] for line in format_control(report).splitlines()] == [
+        "CONTROL",
+        "state (AR)",
+        "global",
+        "local (AR)",
+        "unknown (registration country unknown)",
+    ]
+    abroad = SiteCountry("CL", CountrySource.OPTION, "cl")
+    foreign = classify_control(entries, routing, abroad, synthetic_rules())
+    assert "foreign, not classified" in format_control(foreign)
+    assert "Example State Network" in format_control(foreign)
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("site", "line"),
+    [
+        (SiteCountry("AR", CountrySource.CCTLD, "ar"), "AR, from the domain .ar"),
+        (SiteCountry("CO", CountrySource.OPTION, "co"), "CO, from --site-country"),
+        (
+            SiteCountry(None, CountrySource.GENERIC_CCTLD, "io"),
+            "unknown, because .io is used by sites of any country; set it with --site-country",
+        ),
+        (
+            SiteCountry(None, CountrySource.NOT_A_CCTLD, "com"),
+            "unknown, because the host name does not end in a country-code domain; set it with "
+            "--site-country",
+        ),
+    ],
+)
+def test_format_site_country(tmp_path: Path, site: SiteCountry, line: str) -> None:
+    routing = synthetic_routing(tmp_path).report([])
+    assert format_site_country(classify_control([], routing, site, synthetic_rules())) == line

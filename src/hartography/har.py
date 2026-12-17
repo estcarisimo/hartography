@@ -2,7 +2,7 @@
 
 import ipaddress
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,6 +68,28 @@ class HostSummary:
     transfer_bytes: int
     server_ips: tuple[str, ...]
     tls: TlsDetails | None
+
+
+@dataclass(frozen=True)
+class Traffic:
+    """Part of the requests and bytes of a page.
+
+    Attributes
+    ----------
+    requests : int
+        Requests that got a response.
+    transfer_bytes : int
+        Bytes received, as :func:`entry_bytes` counts them.
+    request_share : float or None
+        Fraction of all the requests, or ``None`` when there are none.
+    byte_share : float or None
+        Fraction of all the bytes, or ``None`` when no bytes were received.
+    """
+
+    requests: int
+    transfer_bytes: int
+    request_share: float | None
+    byte_share: float | None
 
 
 def load_har(path: Path) -> dict[str, Any]:
@@ -270,6 +292,55 @@ def is_failed(entry: Mapping[str, Any]) -> bool:
     """
     status = entry.get("response", {}).get("status")
     return isinstance(status, bool) or not isinstance(status, int) or status <= 0
+
+
+def answered(entries: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Return the HTTP(S) entries that got a response.
+
+    Parameters
+    ----------
+    entries : Iterable of Mapping
+        The ``log.entries`` of a HAR document.
+
+    Returns
+    -------
+    list of Mapping
+        The entries that count in every share of requests and bytes.
+    """
+    return [entry for entry in entries if request_host(entry) is not None and not is_failed(entry)]
+
+
+def share_traffic[Key: Hashable](
+    keyed: Iterable[tuple[Key, Mapping[str, Any]]],
+) -> dict[Key, Traffic]:
+    """Add up the requests and bytes of each group of HAR entries.
+
+    Parameters
+    ----------
+    keyed : Iterable of tuple
+        The group of each entry, and the entry.
+
+    Returns
+    -------
+    dict
+        Traffic per group, the most bytes first, then the most requests, then as they appeared.
+    """
+    requests: dict[Key, int] = {}
+    sizes: dict[Key, int] = {}
+    for key, entry in keyed:
+        requests[key] = requests.get(key, 0) + 1
+        sizes[key] = sizes.get(key, 0) + entry_bytes(entry)
+    total_requests = sum(requests.values())
+    total_bytes = sum(sizes.values())
+    return {
+        key: Traffic(
+            requests=requests[key],
+            transfer_bytes=sizes[key],
+            request_share=requests[key] / total_requests,
+            byte_share=sizes[key] / total_bytes if total_bytes else None,
+        )
+        for key in sorted(requests, key=lambda key: (-sizes[key], -requests[key]))
+    }
 
 
 def _address_order(address: str) -> tuple[int, int]:

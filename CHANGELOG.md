@@ -32,6 +32,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture` says which CDN or cloud served each request and who controls the network behind
+  it, from a list of networks that ships with the package. The provider comes from the server's
+  address; CNAME targets, host names and response headers that point to another one are shown as
+  suggestions. Control is `state`, `global`, `local`, `regional`, `foreign_not_classified` or
+  `unknown`, and is not the location of the servers. `--site-country` sets the country that the site
+  serves; without it, the page's country-code domain does, unless that domain is used generically. The
+  summary JSON gains `rules`, `site_country`, `providers` and `control`, and the last two per host.
+  **The list is incomplete**: a network that is missing from it can still be state-owned. See
+  `docs/providers-and-control.md`.
 - `hartography capture` makes its own TLS handshakes with the page's HTTPS servers, at the address
   Chromium used, and shows the result in the `PROBE` column: days until the certificate expires, or
   why it is not valid (expired, not yet valid, self-signed, unknown issuer, name mismatch), or how

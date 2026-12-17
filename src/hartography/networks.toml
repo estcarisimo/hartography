@@ -1,0 +1,354 @@
+schema = 1
+version = "2026-12-17"
+as_holder_source = "https://stat.ripe.net/data/as-overview/data.json?resource=AS{asn}"
+
+[countries]
+iso_codes_source = "https://data.iana.org/time-zones/tzdb/iso3166.tab"
+iso_codes = [
+    "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW",
+    "AX", "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN",
+    "BO", "BQ", "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG",
+    "CH", "CI", "CK", "CL", "CM", "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ",
+    "DE", "DJ", "DK", "DM", "DO", "DZ", "EC", "EE", "EG", "EH", "ER", "ES", "ET", "FI",
+    "FJ", "FK", "FM", "FO", "FR", "GA", "GB", "GD", "GE", "GF", "GG", "GH", "GI", "GL",
+    "GM", "GN", "GP", "GQ", "GR", "GS", "GT", "GU", "GW", "GY", "HK", "HM", "HN", "HR",
+    "HT", "HU", "ID", "IE", "IL", "IM", "IN", "IO", "IQ", "IR", "IS", "IT", "JE", "JM",
+    "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA",
+    "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME",
+    "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU",
+    "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP",
+    "NR", "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM", "PN", "PR",
+    "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU", "RW", "SA", "SB", "SC", "SD",
+    "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV",
+    "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO",
+    "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE",
+    "VG", "VI", "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
+]
+generic_cctlds_source = "https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites"
+generic_cctlds_checked = 2026-12-17
+generic_cctlds = [
+    "ad", "ai", "as", "bz", "cc", "cd", "co", "dj", "eu", "fm", "io", "la", "me", "ms",
+    "nu", "sc", "sr", "su", "tv", "tk", "ws",
+]
+other_generic_cctlds_source = "https://en.wikipedia.org/wiki/.{tld}"
+other_generic_cctlds_checked = 2026-12-17
+other_generic_cctlds = [
+    "ac", "ag", "gg", "im", "ly", "pw", "sh", "st", "to", "vc",
+]
+
+[countries.cctld_exceptions]
+uk = "GB"
+
+[[networks]]
+id = "arsat"
+name = "ARSAT"
+asns = [52361]
+control = "state"
+country = "AR"
+control_source = "https://www.argentina.gob.ar/normativa/nacional/norma-115886/texto"
+checked = 2026-12-17
+
+[[networks]]
+id = "arca"
+name = "Agencia de Recaudación y Control Aduanero (ARCA)"
+asns = [16701]
+control = "state"
+country = "AR"
+control_source = "https://www.argentina.gob.ar/normativa/nacional/decreto-953-2024-405666/texto"
+checked = 2026-12-17
+
+[[networks]]
+id = "anses"
+name = "Administración Nacional de la Seguridad Social (ANSES)"
+asns = [27949]
+control = "state"
+country = "AR"
+control_source = "https://www.argentina.gob.ar/anses"
+checked = 2026-12-17
+
+[[networks]]
+id = "asi-buenos-aires"
+name = "Agencia de Sistemas de Información, Ciudad de Buenos Aires"
+asns = [52318]
+control = "state"
+country = "AR"
+control_source = "https://boletinoficial.buenosaires.gob.ar/normativaba/norma/117426"
+checked = 2026-12-17
+
+[[networks]]
+id = "altec"
+name = "ALTEC S.E., Provincia de Río Negro"
+asns = [265687]
+control = "state"
+country = "AR"
+control_source = "https://www.web.legisrn.gov.ar/legislativa/legislacion/documento?id=8874"
+checked = 2026-12-17
+
+[[networks]]
+id = "cloudflare"
+name = "Cloudflare"
+asns = [13335, 209242]
+control = "global"
+control_source = "https://www.cloudflare.com/network/"
+checked = 2026-12-17
+provider_kinds = ["cdn"]
+
+[[networks.host_suffixes]]
+suffix = "cdn.cloudflare.net"
+source = "https://developers.cloudflare.com/dns/zone-setups/partial-setup/setup/"
+
+[[networks.headers]]
+name = "cf-ray"
+source = "https://developers.cloudflare.com/fundamentals/reference/http-headers/"
+
+[[networks]]
+id = "akamai"
+name = "Akamai"
+asns = [12222, 16625, 20940, 21342, 32787, 33905, 34164, 35994, 63949]
+control = "global"
+control_source = "https://techdocs.akamai.com/cloud-computing/docs/how-to-choose-a-data-center"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "edgesuite.net"
+source = "https://techdocs.akamai.com/property-mgr/reference/post-edgehostnames"
+
+[[networks.host_suffixes]]
+suffix = "edgekey.net"
+source = "https://techdocs.akamai.com/property-mgr/reference/post-edgehostnames"
+
+[[networks.host_suffixes]]
+suffix = "akamaized.net"
+source = "https://techdocs.akamai.com/property-mgr/reference/post-edgehostnames"
+
+[[networks]]
+id = "amazon"
+name = "Amazon"
+asns = [14618, 16509]
+control = "global"
+control_source = "https://aws.amazon.com/about-aws/global-infrastructure/"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "cloudfront.net"
+service = "CloudFront"
+source = "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/CNAMEs.html"
+
+[[networks.host_suffixes]]
+suffix = "amazonaws.com"
+source = "https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html"
+
+[[networks.headers]]
+name = "x-amz-cf-id"
+service = "CloudFront"
+source = "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html"
+
+[[networks.headers]]
+name = "via"
+contains = ".cloudfront.net (CloudFront)"
+service = "CloudFront"
+source = "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/RequestAndResponseBehaviorCustomOrigin.html"
+
+[[networks.headers]]
+name = "server"
+prefix = "AmazonS3"
+service = "S3"
+source = "https://s3.amazonaws.com/"
+
+[[networks]]
+id = "google"
+name = "Google"
+asns = [15169, 396982]
+control = "global"
+control_source = "https://cloud.google.com/about/locations"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "storage.googleapis.com"
+service = "Cloud Storage"
+source = "https://docs.cloud.google.com/storage/docs/request-endpoints"
+
+[[networks.host_suffixes]]
+suffix = "run.app"
+service = "Cloud Run"
+source = "https://cloud.google.com/run/docs/triggering/https-request"
+
+[[networks.headers]]
+name = "x-guploader-uploadid"
+service = "Cloud Storage"
+source = "https://docs.cloud.google.com/storage/docs/xml-api/reference-headers"
+
+[[networks]]
+id = "microsoft"
+name = "Microsoft"
+asns = [8068, 8069, 8075]
+control = "global"
+control_source = "https://azure.microsoft.com/en-us/explore/global-infrastructure"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "azurefd.net"
+service = "Azure Front Door"
+source = "https://learn.microsoft.com/en-us/azure/frontdoor/endpoint"
+
+[[networks.host_suffixes]]
+suffix = "blob.core.windows.net"
+service = "Blob Storage"
+source = "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+
+[[networks.headers]]
+name = "x-azure-ref"
+service = "Azure Front Door"
+source = "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-http-headers-protocol"
+
+[[networks]]
+id = "fastly"
+name = "Fastly"
+asns = [54113]
+control = "global"
+control_source = "https://www.fastly.com/documentation/guides/getting-started/concepts/using-fastlys-global-pop-network/"
+checked = 2026-12-17
+provider_kinds = ["cdn"]
+
+[[networks.host_suffixes]]
+suffix = "fastly.net"
+source = "https://docs.fastly.com/en/guides/working-with-cname-records-and-your-dns-provider"
+
+[[networks.headers]]
+name = "x-served-by"
+prefix = "cache-"
+source = "https://www.fastly.com/documentation/reference/http/http-headers/X-Served-By/"
+
+[[networks]]
+id = "cdn77"
+name = "CDN77 (Datacamp)"
+asns = [60068, 212238]
+control = "global"
+control_source = "https://www.cdn77.com/network"
+checked = 2026-12-17
+provider_kinds = ["cdn"]
+
+[[networks.headers]]
+name = "server"
+prefix = "CDN77"
+source = "https://www.cdn77.com/"
+
+[[networks]]
+id = "bunny"
+name = "bunny.net"
+asns = [200325]
+control = "global"
+control_source = "https://bunny.net/network/"
+checked = 2026-12-17
+provider_kinds = ["cdn"]
+
+[[networks.host_suffixes]]
+suffix = "b-cdn.net"
+source = "https://docs.bunny.net/cdn/custom-hostname"
+
+[[networks.headers]]
+name = "server"
+prefix = "BunnyCDN"
+source = "https://bunny.net/"
+
+[[networks]]
+id = "imperva"
+name = "Imperva"
+asns = [19551]
+control = "global"
+control_source = "https://www.imperva.com/products/global-network-map/"
+checked = 2026-12-17
+provider_kinds = ["cdn"]
+
+[[networks.headers]]
+name = "x-iinfo"
+source = "https://http.dev/x-iinfo"
+
+[[networks]]
+id = "gcore"
+name = "Gcore"
+asns = [199524]
+control = "global"
+control_source = "https://gcore.com/network"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "gcdn.co"
+source = "https://gcore.com/docs/cdn/getting-started/create-a-cdn-resource/create-a-cdn-resource-for-only-static-files"
+
+[[networks.host_suffixes]]
+suffix = "gcorecdn.com"
+source = "https://gcore.com/docs/cdn/getting-started/create-a-cdn-resource/create-a-cdn-resource-for-only-static-files"
+
+[[networks]]
+id = "digitalocean"
+name = "DigitalOcean"
+asns = [14061]
+control = "global"
+control_source = "https://docs.digitalocean.com/platform/regional-availability/"
+checked = 2026-12-17
+provider_kinds = ["cloud"]
+
+[[networks.host_suffixes]]
+suffix = "digitaloceanspaces.com"
+service = "Spaces"
+source = "https://docs.digitalocean.com/products/spaces/how-to/enable-cdn/"
+
+[[networks]]
+id = "ovhcloud"
+name = "OVHcloud"
+asns = [16276]
+control = "global"
+control_source = "https://www.ovhcloud.com/en/about-us/global-infrastructure/expansion-regions-az/"
+checked = 2026-12-17
+provider_kinds = ["cloud"]
+
+[[networks]]
+id = "hetzner"
+name = "Hetzner"
+asns = [24940]
+control = "global"
+control_source = "https://docs.hetzner.com/cloud/general/locations/"
+checked = 2026-12-17
+provider_kinds = ["cloud"]
+
+[[networks.host_suffixes]]
+suffix = "your-objectstorage.com"
+service = "Object Storage"
+source = "https://docs.hetzner.com/storage/object-storage/overview/"
+
+[[networks]]
+id = "oracle"
+name = "Oracle"
+asns = [31898]
+control = "global"
+control_source = "https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm"
+checked = 2026-12-17
+provider_kinds = ["cloud"]
+
+[[networks]]
+id = "alibaba"
+name = "Alibaba"
+asns = [37963, 45102]
+control = "global"
+control_source = "https://www.alibabacloud.com/en/global-locations"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
+
+[[networks.host_suffixes]]
+suffix = "aliyuncs.com"
+source = "https://www.alibabacloud.com/help/en/oss/user-guide/regions-and-endpoints"
+
+[[networks]]
+id = "tencent"
+name = "Tencent"
+asns = [132203]
+control = "global"
+control_source = "https://www.tencentcloud.com/global-infrastructure"
+checked = 2026-12-17
+provider_kinds = ["cdn", "cloud"]
