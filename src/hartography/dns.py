@@ -8,6 +8,7 @@ import ipaddress
 import logging
 import threading
 import time
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -27,7 +28,11 @@ import dns.resolver
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_TIMEOUT = 3.0
+MAX_TIMEOUTS_IN_A_ROW = 8
+
 EDNS_PAYLOAD = 1232
+LOCALHOST = dns.name.from_text("localhost")
 RESOLV_CONF = Path("/etc/resolv.conf")
 
 
@@ -52,6 +57,8 @@ class Outcome(StrEnum):
         No reply arrived in time.
     ERROR
         Anything else, such as REFUSED, a malformed reply or an unreachable network.
+    NOT_QUERIED
+        The resolver was not asked, because too many queries to it in a row had timed out.
     """
 
     ANSWER = "answer"
@@ -60,6 +67,7 @@ class Outcome(StrEnum):
     SERVFAIL = "servfail"
     TIMEOUT = "timeout"
     ERROR = "error"
+    NOT_QUERIED = "not_queried"
 
 
 class SkipReason(StrEnum):
@@ -71,10 +79,13 @@ class SkipReason(StrEnum):
         The host is an IP address, not a name.
     INVALID_NAME
         The host cannot be written as a DNS name.
+    LOCALHOST
+        The host is ``localhost`` or below it, which Chromium resolves by itself.
     """
 
     IP_ADDRESS = "ip_address"
     INVALID_NAME = "invalid_name"
+    LOCALHOST = "localhost"
 
 
 CONCLUSIVE = frozenset({Outcome.ANSWER, Outcome.NO_DATA, Outcome.NXDOMAIN})
@@ -149,17 +160,17 @@ class AddressLookup:
         Addresses returned, sorted numerically.
     ttl : int or None
         Remaining TTL of the address records in seconds, or ``None`` without addresses.
-    queried_at : datetime
-        When the query was sent, in UTC.
+    queried_at : datetime or None
+        When the query was sent, in UTC, or ``None`` if it was not sent.
     detail : str or None
-        Explanation of a timeout or an error, otherwise ``None``.
+        Explanation of a timeout, an error or a query that was not sent, otherwise ``None``.
     """
 
     outcome: Outcome
     cname_chain: tuple[CnameRecord, ...]
     addresses: tuple[str, ...]
     ttl: int | None
-    queried_at: datetime
+    queried_at: datetime | None
     detail: str | None
 
 
@@ -178,8 +189,8 @@ class ZoneLookup:
         Authoritative nameservers of the zone, sorted.
     ttl : int or None
         Remaining TTL of the NS records in seconds, or ``None`` without a zone.
-    queried_at : datetime
-        When the last query of the walk was sent, in UTC.
+    queried_at : datetime or None
+        When the last query of the walk was sent, in UTC, or ``None`` if it was not sent.
     detail : str or None
         The name at which the walk stopped and why, or ``None`` when it reached the zone cut.
     """
@@ -188,7 +199,7 @@ class ZoneLookup:
     zone: str | None
     nameservers: tuple[str, ...]
     ttl: int | None
-    queried_at: datetime
+    queried_at: datetime | None
     detail: str | None
 
 
@@ -241,21 +252,61 @@ class HostDns:
 
 
 @dataclass(frozen=True)
+class DnsReport:
+    """DNS of every host of a capture.
+
+    Attributes
+    ----------
+    resolvers : tuple of Resolver
+        The resolvers asked, in order.
+    timeout : float
+        Seconds each query waited for a reply.
+    hosts : dict of str to HostDns
+        One result per host, in the order given.
+    """
+
+    resolvers: tuple[Resolver, ...]
+    timeout: float
+    hosts: dict[str, HostDns]
+
+    def outcomes(self, resolver: Resolver) -> Counter[Outcome]:
+        """Count how the lookups made through one resolver ended.
+
+        Parameters
+        ----------
+        resolver : Resolver
+            One of ``resolvers``.
+
+        Returns
+        -------
+        Counter of Outcome
+            Three lookups per host that was not skipped: A, AAAA and the zone.
+        """
+        return Counter(
+            lookup.outcome
+            for host in self.hosts.values()
+            for result in host.results
+            if result.resolver == resolver
+            for lookup in (result.a, result.aaaa, result.authority)
+        )
+
+
+@dataclass(frozen=True)
 class _Failure:
     """A query that got no usable response.
 
     Attributes
     ----------
     outcome : Outcome
-        ``SERVFAIL``, ``TIMEOUT`` or ``ERROR``.
-    queried_at : datetime
-        When the query was sent, in UTC.
+        ``SERVFAIL``, ``TIMEOUT``, ``ERROR`` or ``NOT_QUERIED``.
+    queried_at : datetime or None
+        When the query was sent, in UTC, or ``None`` if it was not sent.
     detail : str or None
         Explanation of the failure.
     """
 
     outcome: Outcome
-    queried_at: datetime
+    queried_at: datetime | None
     detail: str | None
 
 
@@ -278,6 +329,9 @@ class _Response:
 class _Client:
     """Queries one resolver, each name and record type once, at a limited rate.
 
+    After ``max_timeouts`` timeouts in a row it stops sending queries, so that a resolver that
+    cannot be reached costs a few timeouts and not one per name. Any reply restarts the count.
+
     Parameters
     ----------
     resolver : Resolver
@@ -286,10 +340,17 @@ class _Client:
         Seconds to wait for a reply.
     max_rate : float
         Most queries to start per second.
+    max_timeouts : int
+        Timeouts in a row after which no more queries are sent.
     """
 
-    def __init__(self, resolver: Resolver, *, timeout: float, max_rate: float) -> None:
+    def __init__(
+        self, resolver: Resolver, *, timeout: float, max_rate: float, max_timeouts: int
+    ) -> None:
         self.resolver = resolver
+        self._max_timeouts = max_timeouts
+        self._timeouts_in_a_row = 0
+        self._gave_up = False
         self._timeout = timeout
         self._interval = 1 / max_rate
         self._lock = threading.Lock()
@@ -323,10 +384,35 @@ class _Client:
                 future = self._replies[key] = Future()
         if is_first:
             try:
-                future.set_result(self._exchange(name, record_type))
+                reply = self._exchange(name, record_type)
+                self._count_timeouts(reply)
+                future.set_result(reply)
             except BaseException as error:
                 future.set_exception(error)
         return future.result()
+
+    def _count_timeouts(self, reply: _Failure | _Response) -> None:
+        """Update the count of timeouts in a row, and give up when it reaches the limit.
+
+        Parameters
+        ----------
+        reply : _Failure or _Response
+            The latest reply.
+        """
+        if isinstance(reply, _Failure) and reply.outcome is Outcome.NOT_QUERIED:
+            return
+        with self._lock:
+            timed_out = isinstance(reply, _Failure) and reply.outcome is Outcome.TIMEOUT
+            self._timeouts_in_a_row = self._timeouts_in_a_row + 1 if timed_out else 0
+            gives_up_now = self._timeouts_in_a_row == self._max_timeouts and not self._gave_up
+            self._gave_up = self._gave_up or gives_up_now
+        if gives_up_now:
+            logger.warning(
+                "DNS resolver %s (%s) timed out %d times in a row; it is not asked again",
+                self.resolver.name,
+                self.resolver.address,
+                self._max_timeouts,
+            )
 
     def _wait_for_turn(self) -> None:
         """Sleep until the next query may start."""
@@ -354,7 +440,11 @@ class _Client:
             The response, or the failure and its explanation.
         """
         request = dns.message.make_query(name, record_type, use_edns=0, payload=EDNS_PAYLOAD)
-        self._wait_for_turn()
+        if not self._gave_up:
+            self._wait_for_turn()
+        if self._gave_up:
+            detail = f"not sent after {self._max_timeouts} timeouts in a row from this resolver"
+            return _Failure(Outcome.NOT_QUERIED, None, detail)
         queried_at = datetime.now(tz=UTC)
         try:
             response, _ = dns.query.udp_with_fallback(
@@ -431,14 +521,48 @@ def default_resolvers() -> tuple[Resolver, ...]:
     return (system_resolver(), *PUBLIC_RESOLVERS)
 
 
+def parse_resolver(text: str) -> Resolver:
+    """Return the resolver that a name or an IP address stands for.
+
+    Parameters
+    ----------
+    text : str
+        ``"system"``, the name of one of :data:`PUBLIC_RESOLVERS`, or an IP address, which then
+        also serves as the resolver's name.
+
+    Returns
+    -------
+    Resolver
+        The resolver.
+
+    Raises
+    ------
+    ResolverConfigurationError
+        If ``text`` is ``"system"`` and the system has no nameserver configured.
+    ValueError
+        If ``text`` is none of the above.
+    """
+    if text == "system":
+        return system_resolver()
+    known = {resolver.name: resolver for resolver in PUBLIC_RESOLVERS}
+    if text in known:
+        return known[text]
+    try:
+        return Resolver(text, text)
+    except ValueError as error:
+        names = ", ".join(["system", *known])
+        raise ValueError(f"{text!r} is not an IP address or one of {names}") from error
+
+
 def lookup_hosts(
     hosts: Iterable[str],
     *,
     resolvers: Sequence[Resolver] | None = None,
-    timeout: float = 3.0,
+    timeout: float = DEFAULT_TIMEOUT,
     concurrency: int = 8,
     max_rate: float = 20.0,
-) -> list[HostDns]:
+    max_timeouts: int = MAX_TIMEOUTS_IN_A_ROW,
+) -> DnsReport:
     """Look up every host through every resolver.
 
     Each resolver gets each name and record type once, with no retry, and a query that fails is
@@ -457,11 +581,15 @@ def lookup_hosts(
         Most queries in flight to each resolver.
     max_rate : float, default 20.0
         Most queries started per second to each resolver.
+    max_timeouts : int, default 8
+        Timeouts in a row after which a resolver is not asked again. Its remaining lookups get
+        the outcome ``NOT_QUERIED``. With the default ``concurrency``, a resolver that never
+        replies costs a little more than twice ``timeout``, however many hosts there are.
 
     Returns
     -------
-    list of HostDns
-        One result per distinct host, in the order given.
+    DnsReport
+        The resolvers and one result per distinct host, in the order given.
 
     Raises
     ------
@@ -475,10 +603,13 @@ def lookup_hosts(
         raise ValueError("at least one resolver is needed")
     if len({resolver.name for resolver in chosen}) != len(chosen):
         raise ValueError("resolver names must be distinct")
-    if timeout <= 0 or concurrency < 1 or max_rate <= 0:
-        raise ValueError("timeout, concurrency and max_rate must be positive")
+    if timeout <= 0 or concurrency < 1 or max_rate <= 0 or max_timeouts < 1:
+        raise ValueError("timeout, concurrency, max_rate and max_timeouts must be positive")
     names = {host: _parse_host(host) for host in hosts}
-    clients = [_Client(resolver, timeout=timeout, max_rate=max_rate) for resolver in chosen]
+    clients = [
+        _Client(resolver, timeout=timeout, max_rate=max_rate, max_timeouts=max_timeouts)
+        for resolver in chosen
+    ]
     pools = [ThreadPoolExecutor(max_workers=concurrency) for _ in clients]
     try:
         pending = {
@@ -504,23 +635,27 @@ def lookup_hosts(
     finally:
         for pool in pools:
             pool.shutdown(cancel_futures=True)
-    return [
-        HostDns(
-            host=host,
-            skipped=name if isinstance(name, SkipReason) else None,
-            results=looked_up.get(host, ()),
-            a_differs=address_sets_differ([result.a for result in looked_up.get(host, ())]),
-            aaaa_differs=address_sets_differ([result.aaaa for result in looked_up.get(host, ())]),
-        )
-        for host, name in names.items()
-    ]
+    return DnsReport(
+        resolvers=chosen,
+        timeout=timeout,
+        hosts={
+            host: HostDns(
+                host=host,
+                skipped=name if isinstance(name, SkipReason) else None,
+                results=looked_up.get(host, ()),
+                a_differs=address_sets_differ(result.a for result in looked_up.get(host, ())),
+                aaaa_differs=address_sets_differ(result.aaaa for result in looked_up.get(host, ())),
+            )
+            for host, name in names.items()
+        },
+    )
 
 
 def address_sets_differ(lookups: Iterable[AddressLookup]) -> bool | None:
     """Tell whether lookups of one name and type returned different address sets.
 
-    "No data" and NXDOMAIN count as an empty set. SERVFAIL, timeouts and errors say nothing
-    about the addresses, so those lookups are left out.
+    "No data" and NXDOMAIN count as an empty set. The other outcomes say nothing about the
+    addresses, so those lookups are left out.
 
     Parameters
     ----------
@@ -547,11 +682,43 @@ def dns_record(host: HostDns) -> dict[str, Any]:
     Returns
     -------
     dict
-        The same fields, with lists for tuples, plain strings for enums and times as ISO 8601
-        in UTC.
+        The fields except ``host``, with resolvers by name, lists for tuples, plain strings for
+        enums and times as ISO 8601 in UTC.
     """
     record: dict[str, Any] = _json_ready(asdict(host))
+    del record["host"]
+    for result in record["results"]:
+        result["resolver"] = result["resolver"]["name"]
     return record
+
+
+def sources_record(report: DnsReport) -> dict[str, Any]:
+    """Return how the lookups were made as a JSON-ready dict.
+
+    Parameters
+    ----------
+    report : DnsReport
+        The results.
+
+    Returns
+    -------
+    dict
+        ``timeout`` in seconds and ``resolvers``: the name, address and port of each, and how
+        many of its lookups had each outcome.
+    """
+    return {
+        "timeout": report.timeout,
+        "resolvers": [
+            asdict(resolver)
+            | {
+                "outcomes": {
+                    outcome.value: count
+                    for outcome, count in sorted(report.outcomes(resolver).items())
+                }
+            }
+            for resolver in report.resolvers
+        ],
+    }
 
 
 def _json_ready(value: Any) -> Any:
@@ -601,7 +768,9 @@ def _parse_host(host: str) -> dns.name.Name | SkipReason:
         name = dns.name.from_text(host).canonicalize()
     except dns.exception.DNSException:
         return SkipReason.INVALID_NAME
-    return name if name != dns.name.root else SkipReason.INVALID_NAME
+    if name == dns.name.root:
+        return SkipReason.INVALID_NAME
+    return SkipReason.LOCALHOST if name.is_subdomain(LOCALHOST) else name
 
 
 def _name_text(name: dns.name.Name) -> str:

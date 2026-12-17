@@ -46,6 +46,14 @@ before public disclosure.
   `HARTOGRAPHY_CACHE_DIR`). CAIDA publishes no current checksums, so their integrity rests on TLS;
   the summary records the SHA-256 of the AS2Org file. In the container image `/cache` is writable
   by any user, with the sticky bit set.
+- Unless `--no-dns` is given, `hartography capture` looks up every host name the page requested,
+  after the page has loaded, through the system's resolver, Cloudflare (`1.1.1.1`), Google
+  (`8.8.8.8`) and Quad9 (`9.9.9.9`). The queries are plain DNS over UDP or TCP port 53, not
+  encrypted: those operators and anyone on the path can see the host names and parent domains,
+  and the address they came from. That includes internal host names, if the page uses them.
+  Hosts that are IP addresses and names under `localhost` are not looked up. URLs, paths and
+  page content are never sent. `--dns-resolver` replaces the list, so `--dns-resolver system`
+  asks only the system's own resolver.
 - It sends no telemetry.
 
 ## What is in place

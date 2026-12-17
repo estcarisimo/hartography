@@ -18,8 +18,8 @@ papers came from the original tools, not from this package.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
-> AS number and organization, and the TLS certificate of every HTTPS host. DNS and the report
-> are not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> AS number and organization, the DNS records of every host, and the TLS certificate of every
+> HTTPS host. The report is not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -34,6 +34,9 @@ papers came from the original tools, not from this package.
 - 🏢 **Organizations**: the AS number and organization behind every server IP, and the share of
   requests and bytes each organization served, from CAIDA's prefix-to-AS and AS2Org datasets.
   The summary names the snapshots used.
+- 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and authoritative
+  nameservers of every host, as seen by the system's resolver, Cloudflare, Google and Quad9,
+  and whether they agree.
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
@@ -44,7 +47,8 @@ papers came from the original tools, not from this package.
   and executable, so a new host can be checked in one command.
 - 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads the page you ask for and
   whatever that page itself requests, and downloads public routing data from CAIDA; addresses
-  are looked up locally and are not sent anywhere.
+  are looked up locally and are not sent anywhere. It does send the page's **host names** to
+  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)).
 
 ## 🚀 Quick Start
 
@@ -121,6 +125,13 @@ uv run hartography capture example.com -o out --force --routing-date 2026-11-30
 # Use only routing data that an earlier run downloaded
 uv run hartography capture example.com -o out --force --routing-offline
 
+# Do not send the page's host names to any DNS resolver
+uv run hartography capture example.com -o out --force --no-dns
+
+# Ask only the system's resolver, or choose others by name or IP address
+uv run hartography capture example.com -o out --force --dns-resolver system
+uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
+
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
 ```
@@ -136,6 +147,9 @@ uv run hartography -v capture example.com -o out
 | `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
 | `--routing-offline` | off | Use only routing data that is already cached |
 | `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
+| `--no-dns` | off | Do not look up the DNS records of the page's hosts |
+| `--dns-resolver` | all four | `system`, `cloudflare`, `google`, `quad9` or an IP address; repeat it for several |
+| `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
@@ -146,7 +160,7 @@ TLS details still show who signed the certificate.
 Each address that answered a request, as Chromium recorded it in the HAR, is matched to its
 longest covering prefix with [originet](https://estcarisimo.github.io/originet/) and CAIDA's
 prefix-to-AS snapshots. Each AS number is then mapped to an organization with CAIDA's AS2Org.
-No name is resolved again.
+The [DNS lookups](#dns) play no part in it.
 
 Requests and bytes are attributed **per request, by the address that answered it**. A host served
 from several ASes is split among them and has no "main" organization; the host table shows the
@@ -189,6 +203,57 @@ CAIDA has published AS2Org in the format Hartography reads every month since Sep
 often before, with no release between January 2016 and July 2020. With `--routing-date`, Hartography
 warns when the newest release on or before that day is more than 120 days older than the day.
 
+### DNS
+
+After the page has loaded, every host name in the HAR is looked up through four resolvers: the
+system's (the first nameserver in `/etc/resolv.conf`; the others are its fallbacks and are not
+used), Cloudflare (`1.1.1.1`), Google (`8.8.8.8`) and Quad9 (`9.9.9.9`).
+
+> **Privacy:** this sends the host names of the page, and their parent domains, to those
+> resolvers in unencrypted DNS queries. If the page or its hosts are not public, pass `--no-dns`,
+> or `--dns-resolver system` to ask only your own resolver.
+
+These answers describe DNS, **not who served the page**. `IPS`, `AS`, `ORGANIZATION` and the
+organization shares come only from the addresses Chromium connected to. A lookup made seconds
+later can return other addresses, and the two are kept apart in the tables and in the summary.
+
+| Column | What it shows |
+| --- | --- |
+| `DNS ZONE` | The zone that holds the name: the closest parent, or the name itself, with its own NS records |
+| `NAMESERVERS` | The zone's authoritative nameservers: the first one, and how many more |
+| `CNAME TO` | Where the host's CNAME chain ends; `-` if it has none |
+| `A` | The IPv4 addresses: the first one and how many more, or why there is none |
+| `SAME ADDRESSES` | `yes` if the resolvers that answered returned the same A and AAAA sets, `no` if not, `-` with fewer than two answers to compare |
+
+All but `SAME ADDRESSES` show the first resolver's answers; the summary has every resolver's.
+Different addresses are normal for a CDN, which answers by location or rotates its servers. They
+can also mean that a resolver filters names: one that blocks advertising may answer `0.0.0.0` or
+deny that the name exists, and then the zone it reports can be a parent such as `com`.
+
+Each lookup ends in one `outcome`, and no resolver stands in for another that failed:
+
+| `outcome` | Meaning |
+| --- | --- |
+| `answer` | Records were returned |
+| `no_data` | The name exists without records of that type. Some DNS operators also answer this for names that do not exist |
+| `nxdomain` | The name, or the end of its CNAME chain, does not exist |
+| `servfail` | The resolver could not complete the lookup |
+| `timeout` | No reply within `--dns-timeout` |
+| `error` | Anything else, such as a refusal or an unreachable network; `detail` says what |
+| `not_queried` | Not asked, because the resolver had timed out 8 times in a row |
+
+Each resolver gets each name and record type once, at most 20 queries per second and 8 at a time,
+with no retries, so one lost packet counts as a timeout. A resolver that never replies is given
+up on after 8 timeouts in a row, a little over twice `--dns-timeout` however many hosts the page
+has. A warning says so, and the `DNS:` line counts the lookups that failed. Failed lookups do not
+fail the capture. If `/etc/resolv.conf` has no nameserver, the command exits with code 1 without
+loading the page, unless `--dns-resolver` names others or `--no-dns` is given.
+
+In a container, the system's resolver is the one Docker configures: `127.0.0.11` on a user-defined
+network, or a copy of the host's nameservers on the default one.
+
+TTLs are what each resolver reported, which is usually the time left in its cache.
+
 ### Output Files
 
 - `<host>.har`: the sanitized HAR. Response bodies and submitted data (`postData`) are left out,
@@ -199,8 +264,12 @@ warns when the newest release on or before that day is more than 120 days older 
 - `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs,
   TLS details and, under `addresses`, the prefix, origin ASes and organizations of each IP.
   `organizations` has the requests, bytes and shares (fractions from 0 to 1) per organization, and
-  `routing` the snapshots used, with their dates and URLs, and `update_check`. Fields the browser did not report are
-  `null`, and so are the routing fields with `--no-routing`.
+  `routing` the snapshots used, with their dates and URLs, and `update_check`. The host's `dns`
+  has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with the UTC time of
+  each query, and `a_differs` and `aaaa_differs`; hosts that are not DNS names have the reason
+  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. Fields
+  the browser did not report are `null`, and so are the routing fields with `--no-routing` and
+  the DNS fields with `--no-dns`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -276,6 +345,7 @@ src/hartography/
 ├── har.py          # reads a HAR, sanitizes it and summarizes it per host
 ├── as2org.py       # AS → organization: downloads, caches and reads CAIDA AS2Org
 ├── routing.py      # IP → AS with originet, and the share of each organization
+├── dns.py          # CNAME, A, AAAA, TTLs and zone of each host, per resolver
 ├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
@@ -308,7 +378,7 @@ uv run pytest -m behaviour --no-cov
 
 `pytest` enforces a 90 % coverage floor and requires every test to carry exactly one of the
 markers `math` or `behaviour`. Tests never touch the internet: captures run against a local
-HTTP and HTTPS server.
+HTTP and HTTPS server, and DNS lookups against local DNS servers.
 
 ### Code Quality
 

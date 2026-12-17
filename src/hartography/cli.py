@@ -12,10 +12,20 @@ from hartography import __version__
 from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserUnavailableError, inspect_chromium
 from hartography.capture import CaptureError, capture, normalize_url
+from hartography.dns import (
+    DEFAULT_TIMEOUT,
+    Resolver,
+    ResolverConfigurationError,
+    default_resolvers,
+    lookup_hosts,
+    parse_resolver,
+)
 from hartography.har import load_har, summarize
 from hartography.routing import RoutingData, default_cache_dir, load_routing
 from hartography.summary import (
     build_summary,
+    format_dns,
+    format_resolvers,
     format_shares,
     format_sources,
     format_table,
@@ -172,6 +182,23 @@ def capture_command(
             help="Directory for CAIDA's routing data (default: ~/.cache/hartography).",
         ),
     ] = None,
+    no_dns: Annotated[
+        bool,
+        typer.Option("--no-dns", help="Do not send the page's host names to DNS resolvers."),
+    ] = False,
+    dns_resolver: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Resolver to ask: system, cloudflare, google, quad9 or an IP address. Repeat "
+            "it for several (default: those four).",
+        ),
+    ] = None,
+    dns_timeout: Annotated[
+        float | None,
+        typer.Option(
+            min=0.1, help=f"Seconds to wait for each DNS reply (default: {DEFAULT_TIMEOUT:g})."
+        ),
+    ] = None,
 ) -> None:
     """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
 
@@ -197,16 +224,23 @@ def capture_command(
         Use only routing data that is already cached.
     cache_dir : pathlib.Path or None
         Directory for the routing data.
+    no_dns : bool
+        Do not look up the DNS records of the page's hosts.
+    dns_resolver : list of str or None
+        Resolvers to ask, by name or IP address, or ``None`` for the default ones.
+    dns_timeout : float or None
+        Seconds to wait for each DNS reply, or ``None`` for the default.
 
     Raises
     ------
     typer.BadParameter
-        If the URL is not HTTP(S), or ``--no-routing`` is combined with an option for the
-        routing data.
+        If the URL is not HTTP(S), ``--no-routing`` or ``--no-dns`` is combined with an option
+        for what it turns off, or a resolver is unknown or repeated.
     typer.Exit
-        With code 1 when an output file exists without ``--force``, the routing data cannot be
-        loaded, Chromium cannot be launched or the page does not load. The routing data is
-        loaded before the page, so a failed download never costs a finished capture.
+        With code 1 when an output file exists without ``--force``, the system has no DNS
+        resolver configured, the routing data cannot be loaded, Chromium cannot be launched or
+        the page does not load. The resolvers are chosen and the routing data is loaded before
+        the page, so neither can cost a finished capture.
     """
     try:
         target = normalize_url(url)
@@ -214,6 +248,8 @@ def capture_command(
         raise typer.BadParameter(str(error), param_hint="URL") from error
     if no_routing and (routing_date is not None or routing_offline):
         raise typer.BadParameter("--no-routing excludes --routing-date and --routing-offline")
+    if no_dns and (dns_resolver or dns_timeout is not None):
+        raise typer.BadParameter("--no-dns excludes --dns-resolver and --dns-timeout")
     stem = _file_stem(target)
     har_path = output_dir / f"{stem}.har"
     summary_path = output_dir / f"{stem}.summary.json"
@@ -221,6 +257,7 @@ def capture_command(
     if existing and not force:
         typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
         raise typer.Exit(code=1)
+    resolvers = () if no_dns else _choose_resolvers(dns_resolver)
     routing_data = (
         None if no_routing else _load_routing(cache_dir, routing_date, offline=routing_offline)
     )
@@ -239,7 +276,16 @@ def capture_command(
     entries = load_har(har_path)["log"]["entries"]
     hosts = summarize(entries)
     routing = routing_data.report(entries) if routing_data else None
-    write_summary(build_summary(result, hosts, routing), summary_path)
+    dns = (
+        None
+        if no_dns
+        else lookup_hosts(
+            [host.host for host in hosts],
+            resolvers=resolvers,
+            timeout=dns_timeout or DEFAULT_TIMEOUT,
+        )
+    )
+    write_summary(build_summary(result, hosts, routing, dns), summary_path)
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -255,7 +301,13 @@ def capture_command(
     if routing:
         typer.echo(format_shares(routing.shares))
         typer.echo("")
+    if dns:
+        typer.echo(format_dns(dns))
+        typer.echo("")
+    if routing:
         typer.echo(f"Routing: {format_sources(routing)}")
+    if dns:
+        typer.echo(f"DNS:     {format_resolvers(dns)}")
     typer.echo(f"HAR:     {har_path}")
     typer.echo(f"Summary: {summary_path}")
 
@@ -295,6 +347,42 @@ def _load_routing(
         typer.echo(
             "The page was not loaded. Pass --no-routing to capture it without AS numbers and "
             "organizations.",
+            err=True,
+        )
+        raise typer.Exit(code=1) from error
+
+
+def _choose_resolvers(names: list[str] | None) -> tuple[Resolver, ...]:
+    """Return the DNS resolvers to ask, or exit with the reason and the ways around it.
+
+    Parameters
+    ----------
+    names : list of str or None
+        Names or IP addresses given by the user, or ``None`` for the default resolvers.
+
+    Returns
+    -------
+    tuple of Resolver
+        The resolvers, in the order given.
+
+    Raises
+    ------
+    typer.BadParameter
+        If a resolver is unknown or repeated.
+    typer.Exit
+        With code 1 when the system's resolver is needed and none is configured.
+    """
+    if names and len(set(names)) != len(names):
+        raise typer.BadParameter("each resolver can be given once", param_hint="--dns-resolver")
+    try:
+        return tuple(parse_resolver(name) for name in names) if names else default_resolvers()
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--dns-resolver") from error
+    except ResolverConfigurationError as error:
+        typer.echo(str(error), err=True)
+        typer.echo(
+            "The page was not loaded. Pass --dns-resolver with other resolvers, or --no-dns to "
+            "capture it without DNS records.",
             err=True,
         )
         raise typer.Exit(code=1) from error

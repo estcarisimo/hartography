@@ -22,6 +22,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture` looks up the DNS of every host of the page through the system's resolver,
+  Cloudflare, Google and Quad9: the CNAME chain, A and AAAA records with their TTLs, and the
+  zone that holds the name with its nameservers. It prints a DNS table and says whether the
+  resolvers returned the same addresses. Missing names, missing records, SERVFAIL, timeouts and
+  other errors are told apart, and no resolver stands in for another. A resolver that times out
+  8 times in a row is not asked again, which is logged and recorded. The summary JSON gains `dns`
+  (the resolvers and how their lookups ended) and, per host, `dns`. Server addresses and
+  organization shares still come only from the HAR. **The page's host names are sent to those
+  resolvers**; `--no-dns` turns the lookups off, `--dns-resolver` chooses the resolvers and
+  `--dns-timeout` sets the wait for each reply.
 - `hartography capture` looks up the AS number and organization of every server IP address, with
   `originet` on CAIDA's prefix-to-AS snapshots and with CAIDA's AS2Org, and prints the share of
   requests and bytes per organization. Each request is attributed by the address that answered

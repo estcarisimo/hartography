@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
+from nameservers import Nameserver, serve_dns
 from typer.testing import CliRunner
 
 from hartography import __version__
@@ -15,6 +16,7 @@ from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserInfo, BrowserUnavailableError
 from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
+from hartography.dns import Resolver, ResolverConfigurationError
 
 runner = CliRunner()
 
@@ -312,7 +314,7 @@ def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path
         "3400",
         "73.9",
     ]
-    assert lines[-3].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
+    assert lines[-4].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
     assert [row["transfer_bytes"] for row in summary["organizations"]] == [3400, 1200]
     assert summary["routing"]["as_to_organization"]["date"] == "2026-12-01"
@@ -397,3 +399,127 @@ def test_capture_rejects_routing_options_with_no_routing(tmp_path: Path, extra: 
     )
     assert result.exit_code == 2
     assert "--no-routing excludes" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+
+
+@pytest.mark.behaviour
+def test_capture_reports_dns_apart_from_the_server_addresses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    base = ["capture", "www.example.test", "-o", str(tmp_path), "--force"]
+    path = tmp_path / "www.example.test.summary.json"
+    result = runner.invoke(app, base)
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    header = next(index for index, line in enumerate(lines) if "DNS ZONE" in line)
+    assert [line.split() for line in lines[header + 1 : header + 3]] == [
+        [
+            "cdn.example.test",
+            "example.test",
+            "ns1.example.test",
+            "+1",
+            "edge.cdn.test",
+            "203.0.113.81",
+            "-",
+        ],
+        ["www.example.test", "example.test", "ns1.example.test", "+1", "-", "203.0.113.80", "-"],
+    ]
+    assert lines[-3] == "DNS:     local 127.0.0.1"
+    with_dns = json.loads(path.read_text())
+    assert with_dns["dns"]["resolvers"][0]["name"] == "local"
+    www = next(host for host in with_dns["hosts"] if host["host"] == "www.example.test")
+    assert www["server_ips"] == ["192.0.2.10"]
+    assert www["dns"]["results"][0]["a"]["addresses"] == ["203.0.113.80"]
+
+    result = runner.invoke(app, [*base, "--no-dns"])
+    assert result.exit_code == 0, result.output
+    assert "DNS" not in result.stdout
+    without_dns = json.loads(path.read_text())
+    assert without_dns["dns"] is None
+    assert [host["dns"] for host in without_dns["hosts"]] == [None, None]
+    assert without_dns["organizations"] == with_dns["organizations"]
+    for host in [*with_dns["hosts"], *without_dns["hosts"]]:
+        del host["dns"]
+    assert without_dns["hosts"] == with_dns["hosts"]
+
+
+@pytest.mark.behaviour
+def test_no_dns_sends_no_query(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, example_nameserver: Nameserver
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    example_nameserver.queries.clear()
+    base = ["capture", "www.example.test", "-o", str(tmp_path), "--force"]
+    assert runner.invoke(app, [*base, "--no-dns"]).exit_code == 0
+    assert example_nameserver.queries == []
+    assert runner.invoke(app, base).exit_code == 0
+    assert example_nameserver.queries != []
+
+
+@pytest.mark.behaviour
+def test_capture_succeeds_when_dns_lookups_time_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    silent = Nameserver(silent=frozenset({"www.example.test", "cdn.example.test"}))
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    with serve_dns(silent):
+        monkeypatch.setattr(
+            "hartography.cli.default_resolvers", lambda: (silent.resolver("silent"),)
+        )
+        result = runner.invoke(
+            app, ["capture", "www.example.test", "-o", str(tmp_path), "--dns-timeout", "0.2"]
+        )
+    assert result.exit_code == 0, result.output
+    assert "DNS:     silent 127.0.0.1 (6 of 6 lookups failed)" in result.stdout
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert summary["dns"]["timeout"] == 0.2
+    assert summary["dns"]["resolvers"][0]["outcomes"] == {"timeout": 6}
+
+
+@pytest.mark.behaviour
+def test_capture_asks_the_given_resolvers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: list[tuple[Resolver, ...]] = []
+
+    def stop(*_: object, resolvers: tuple[Resolver, ...], **__: object) -> None:
+        seen.append(resolvers)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    monkeypatch.setattr("hartography.cli.lookup_hosts", stop)
+    options = ["--dns-resolver", "quad9", "--dns-resolver", "192.0.2.53"]
+    runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert seen == [(Resolver("quad9", "9.9.9.9"), Resolver("192.0.2.53", "192.0.2.53"))]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--no-dns", "--dns-resolver", "quad9"], "--no-dns excludes"),
+        (["--no-dns", "--dns-timeout", "1"], "--no-dns excludes"),
+        (["--dns-resolver", "dns.example"], "is not an IP address"),
+        (["--dns-resolver", "quad9", "--dns-resolver", "quad9"], "can be given once"),
+    ],
+)
+def test_capture_rejects_bad_dns_options(tmp_path: Path, options: list[str], message: str) -> None:
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert result.exit_code == 2
+    assert message in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+
+
+@pytest.mark.behaviour
+def test_capture_stops_before_the_page_without_a_system_resolver(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def unconfigured() -> None:
+        raise ResolverConfigurationError("no nameserver found in /etc/resolv.conf")
+
+    def never(*_: object, **__: object) -> None:
+        raise AssertionError("the page was loaded")
+
+    monkeypatch.setattr("hartography.cli.default_resolvers", unconfigured)
+    monkeypatch.setattr("hartography.cli.capture", never)
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "no nameserver found" in result.stderr
+    assert "--no-dns" in result.stderr

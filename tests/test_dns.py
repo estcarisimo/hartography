@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from hartography.dns import (
     default_resolvers,
     dns_record,
     lookup_hosts,
+    parse_resolver,
+    sources_record,
     system_resolver,
 )
 
@@ -33,9 +36,11 @@ ROOT = {
 
 def lookup(nameserver: Nameserver, *hosts: str, timeout: float = 5.0) -> list[HostDns]:
     with serve_dns(nameserver):
-        return lookup_hosts(
+        report = lookup_hosts(
             hosts, resolvers=[nameserver.resolver("local")], timeout=timeout, max_rate=1000
         )
+    assert list(report.hosts) == [host.host for host in report.hosts.values()]
+    return list(report.hosts.values())
 
 
 def address_lookup(outcome: Outcome, *addresses: str) -> AddressLookup:
@@ -63,6 +68,7 @@ def test_addresses_ttls_and_time() -> None:
     assert result.aaaa.addresses == ("2001:db8::1",)
     assert result.a.cname_chain == ()
     for stamped in (result.a, result.aaaa, result.authority):
+        assert stamped.queried_at is not None
         assert stamped.queried_at.utcoffset() == timedelta(0)
         assert before <= stamped.queried_at <= after
 
@@ -242,7 +248,7 @@ def test_resolvers_are_compared_and_failures_do_not_fall_back() -> None:
     second = Nameserver({**ROOT, "www.site.test A": (60, ["192.0.2.2"])})
     broken = Nameserver(ROOT, rcodes={"www.site.test": dns.rcode.SERVFAIL})
     with serve_dns(first), serve_dns(second), serve_dns(broken):
-        [host] = lookup_hosts(
+        report = lookup_hosts(
             ["www.site.test"],
             resolvers=[
                 first.resolver("first"),
@@ -251,6 +257,7 @@ def test_resolvers_are_compared_and_failures_do_not_fall_back() -> None:
             ],
             max_rate=1000,
         )
+    host = report.hosts["www.site.test"]
     assert [
         (result.resolver.name, result.a.outcome, result.a.addresses) for result in host.results
     ] == [
@@ -274,6 +281,7 @@ def test_resolvers_are_compared_and_failures_do_not_fall_back() -> None:
                 address_lookup(Outcome.TIMEOUT),
                 address_lookup(Outcome.SERVFAIL),
                 address_lookup(Outcome.ERROR),
+                address_lookup(Outcome.NOT_QUERIED),
             ],
             None,
         ),
@@ -350,6 +358,8 @@ def test_addresses_sort_numerically() -> None:
         (f"{'x' * 64}.test", SkipReason.INVALID_NAME),
         ("", SkipReason.INVALID_NAME),
         (".", SkipReason.INVALID_NAME),
+        ("localhost", SkipReason.LOCALHOST),
+        ("app.LOCALHOST", SkipReason.LOCALHOST),
     ],
 )
 def test_hosts_without_a_dns_name_are_skipped_with_a_reason(host: str, reason: SkipReason) -> None:
@@ -357,6 +367,10 @@ def test_hosts_without_a_dns_name_are_skipped_with_a_reason(host: str, reason: S
     [result] = lookup(nameserver, host)
     assert result == HostDns(host, reason, (), None, None)
     assert nameserver.queries == []
+
+
+def _stamp(moment: datetime | None) -> str | None:
+    return moment.isoformat() if moment else None
 
 
 @pytest.mark.behaviour
@@ -373,11 +387,10 @@ def test_record_is_json_ready() -> None:
     record = dns_record(host)
     assert json.loads(json.dumps(record)) == record
     assert record == {
-        "host": "www.site.test",
         "skipped": None,
         "results": [
             {
-                "resolver": {"name": "local", "address": "127.0.0.1", "port": nameserver.port},
+                "resolver": "local",
                 "a": {
                     "outcome": "answer",
                     "cname_chain": [
@@ -385,7 +398,7 @@ def test_record_is_json_ready() -> None:
                     ],
                     "addresses": ["192.0.2.1"],
                     "ttl": 20,
-                    "queried_at": result.a.queried_at.isoformat(),
+                    "queried_at": _stamp(result.a.queried_at),
                     "detail": None,
                 },
                 "aaaa": {
@@ -395,7 +408,7 @@ def test_record_is_json_ready() -> None:
                     ],
                     "addresses": [],
                     "ttl": None,
-                    "queried_at": result.aaaa.queried_at.isoformat(),
+                    "queried_at": _stamp(result.aaaa.queried_at),
                     "detail": None,
                 },
                 "authority": {
@@ -403,7 +416,7 @@ def test_record_is_json_ready() -> None:
                     "zone": "site.test",
                     "nameservers": ["ns1.site.test", "ns2.site.test"],
                     "ttl": 3600,
-                    "queried_at": result.authority.queried_at.isoformat(),
+                    "queried_at": _stamp(result.authority.queried_at),
                     "detail": None,
                 },
             }
@@ -445,7 +458,7 @@ def test_lookup_uses_the_default_resolvers(monkeypatch: pytest.MonkeyPatch) -> N
         monkeypatch.setattr(
             "hartography.dns.default_resolvers", lambda: (nameserver.resolver("default"),)
         )
-        [host] = lookup_hosts(["www.site.test"])
+        host = lookup_hosts(["www.site.test"]).hosts["www.site.test"]
     assert [result.resolver.name for result in host.results] == ["default"]
 
 
@@ -462,6 +475,8 @@ def test_invalid_parameters() -> None:
         lookup_hosts([], resolvers=[resolver], concurrency=0)
     with pytest.raises(ValueError, match="positive"):
         lookup_hosts([], resolvers=[resolver], max_rate=0)
+    with pytest.raises(ValueError, match="positive"):
+        lookup_hosts([], resolvers=[resolver], max_timeouts=0)
     with pytest.raises(ValueError, match="dns.example"):
         Resolver("named", "dns.example")
 
@@ -476,3 +491,86 @@ def test_unexpected_errors_are_raised_not_reported_as_outcomes(
     monkeypatch.setattr("dns.query.udp_with_fallback", fail)
     with pytest.raises(RuntimeError, match="bug"):
         lookup_hosts(["www.site.test"], resolvers=[Resolver("one", "127.0.0.1")])
+
+
+@pytest.mark.behaviour
+def test_a_resolver_that_never_replies_is_given_up_on(caplog: pytest.LogCaptureFixture) -> None:
+    hosts = [f"h{index}.site.test" for index in range(40)]
+    working = Nameserver({**ROOT, "site.test A": (60, ["192.0.2.1"])})
+    dead = Nameserver(silent=frozenset(hosts))
+    timeout = 0.3
+    with serve_dns(working), serve_dns(dead):
+        resolvers = [working.resolver("working"), dead.resolver("dead")]
+        started = time.monotonic()
+        report = lookup_hosts(
+            hosts, resolvers=resolvers, timeout=timeout, concurrency=4, max_rate=1000
+        )
+        elapsed = time.monotonic() - started
+    assert elapsed < 40 * 3 / 4 * timeout / 2
+    assert 8 <= len(dead.queries) <= 8 + 4
+    outcomes = report.outcomes(resolvers[1])
+    assert set(outcomes) == {Outcome.TIMEOUT, Outcome.NOT_QUERIED}
+    assert outcomes[Outcome.TIMEOUT] == len(dead.queries)
+    assert outcomes.total() == 40 * 3
+    assert report.outcomes(resolvers[0]) == {Outcome.NXDOMAIN: 80, Outcome.ANSWER: 40}
+    last = report.hosts[hosts[-1]].results[1]
+    assert (last.a.outcome, last.a.queried_at) == (Outcome.NOT_QUERIED, None)
+    assert last.a.detail == "not sent after 8 timeouts in a row from this resolver"
+    assert last.authority.outcome is Outcome.NOT_QUERIED
+    assert [record.getMessage() for record in caplog.records] == [
+        "DNS resolver dead (127.0.0.1) timed out 8 times in a row; it is not asked again"
+    ]
+
+
+@pytest.mark.behaviour
+def test_a_reply_between_timeouts_keeps_the_resolver() -> None:
+    silent = [f"slow{index}.site.test" for index in range(4)]
+    hosts = [name for host in silent for name in (host, f"ok-{host}")]
+    nameserver = Nameserver(ROOT, silent=frozenset(silent))
+    with serve_dns(nameserver):
+        resolver = nameserver.resolver("local")
+        report = lookup_hosts(
+            hosts,
+            resolvers=[resolver],
+            timeout=0.1,
+            concurrency=1,
+            max_rate=1000,
+            max_timeouts=4,
+        )
+    assert report.outcomes(resolver) == {
+        Outcome.TIMEOUT: 12,
+        Outcome.NXDOMAIN: 8,
+        Outcome.ANSWER: 4,
+    }
+
+
+@pytest.mark.behaviour
+def test_sources_record() -> None:
+    nameserver = Nameserver({**ROOT, "www.site.test A": (60, ["192.0.2.1"])})
+    with serve_dns(nameserver):
+        resolver = nameserver.resolver("local")
+        report = lookup_hosts(
+            ["www.site.test", "192.0.2.7"], resolvers=[resolver], timeout=5.0, max_rate=1000
+        )
+    assert sources_record(report) == {
+        "timeout": 5.0,
+        "resolvers": [
+            {
+                "name": "local",
+                "address": "127.0.0.1",
+                "port": nameserver.port,
+                "outcomes": {"answer": 2, "no_data": 1},
+            }
+        ],
+    }
+
+
+@pytest.mark.behaviour
+def test_parse_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
+    system = Resolver("system", "192.0.2.53")
+    monkeypatch.setattr("hartography.dns.system_resolver", lambda: system)
+    assert parse_resolver("system") == system
+    assert parse_resolver("quad9") == Resolver("quad9", "9.9.9.9")
+    assert parse_resolver("2001:db8::53") == Resolver("2001:db8::53", "2001:db8::53")
+    with pytest.raises(ValueError, match="one of system, cloudflare, google, quad9"):
+        parse_resolver("dns.example")
