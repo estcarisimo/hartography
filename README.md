@@ -19,7 +19,8 @@ papers came from the original tools, not from this package.
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
-> HTTPS host. The report is not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> HTTPS host, checked with a handshake of our own. The report is not implemented yet; see
+> [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -37,6 +38,9 @@ papers came from the original tools, not from this package.
 - 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and authoritative
   nameservers of every host, as seen by the system's resolver, Cloudflare, Google and Quad9,
   and whether they agree.
+- 🔐 **TLS Checks of Our Own**: after the page has loaded, a separate handshake with every HTTPS
+  server says whether its certificate is valid or why not, when it expires, which CA issued it,
+  and whether the server accepts TLS 1.2 and 1.3. It is kept apart from what Chromium saw.
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
@@ -48,7 +52,9 @@ papers came from the original tools, not from this package.
 - 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads the page you ask for and
   whatever that page itself requests, and downloads public routing data from CAIDA; addresses
   are looked up locally and are not sent anywhere. It does send the page's **host names** to
-  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)).
+  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)), and opens a few **extra TLS
+  connections** to the page's own servers, unless you pass `--no-tls-probe` (see
+  [TLS Probes](#tls-probes)).
 
 ## 🚀 Quick Start
 
@@ -132,6 +138,12 @@ uv run hartography capture example.com -o out --force --no-dns
 uv run hartography capture example.com -o out --force --dns-resolver system
 uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
 
+# Do not open extra TLS connections to the page's servers
+uv run hartography capture example.com -o out --force --no-tls-probe
+
+# Wait longer for servers that are slow to answer the TLS probes
+uv run hartography capture example.com -o out --force --tls-timeout 10
+
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
 ```
@@ -150,6 +162,8 @@ uv run hartography -v capture example.com -o out
 | `--no-dns` | off | Do not look up the DNS records of the page's hosts |
 | `--dns-resolver` | all four | `system`, `cloudflare`, `google`, `quad9` or an IP address; repeat it for several |
 | `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
+| `--no-tls-probe` | off | Do not open extra TLS connections to the page's HTTPS servers |
+| `--tls-timeout` | 5 | Seconds to wait for each connection and each handshake of the TLS probes |
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
@@ -254,6 +268,48 @@ network, or a copy of the host's nameservers on the default one.
 
 TTLs are what each resolver reported, which is usually the time left in its cache.
 
+### TLS Probes
+
+After the page has loaded, Hartography makes its own TLS handshakes with the page's HTTPS servers,
+at the address Chromium connected to.
+
+> **Extra connections:** each server gets one to three more TCP connections from your address, one
+> after the other, with the host name in clear text (SNI). Only handshakes are made; no HTTP request
+> is sent. Pass `--no-tls-probe` to make none.
+
+These results are **not what Chromium saw**. `TLS` and `ISSUER` in the table, and `tls` in the
+summary, are Chromium's. `PROBE` in the table, and `tls_probes` in the summary, are Hartography's
+own. They can differ: a server may choose another certificate or version for another client.
+
+| `PROBE` | Meaning |
+| --- | --- |
+| `valid, 73d left` | The chain leads to the trust store, the certificate covers the host, and it expires in 73 days |
+| `expired`, `not_yet_valid` | A certificate of the chain is outside its validity dates |
+| `self_signed` | The server's certificate signs itself |
+| `unknown_issuer` | The chain does not lead to the trust store |
+| `name_mismatch` | The certificate does not cover the host name |
+| `other` | Any other OpenSSL error; `validation.message` in the summary has its text |
+| `connection_refused`, `timeout`, `handshake_failure`, `unreachable`, `name_resolution_failed` | The probe got no certificate to judge |
+| `malformed_certificate` | The certificate passed validation but could not be read |
+| `-` | Not probed |
+
+OpenSSL stops at the first problem, so a certificate with several shows one. The summary still has
+the details of a certificate that fails: subject, issuer and its organization, validity, days left
+when the capture started and number of SAN entries. `accepts_tls_1_2` and `accepts_tls_1_3` are
+`false` only if the server refused that version, and `null` if the probe could not tell.
+
+Servers are probed if Chromium connected to them, or if it rejected their certificate or failed
+the TLS handshake. In the second case the HAR has no address, so the system's resolver is asked for
+it, even with `--no-dns`. Other failed requests, such as blocked ones, are not probed. Probes are
+not retried, so one dropped connection counts as a failure. A failed probe does not fail the
+capture; the `Probes:` line counts them.
+
+**Trust store.** Certificates are checked against OpenSSL's default trust store, which is normally
+the operating system's CA bundle; `SSL_CERT_FILE` and `SSL_CERT_DIR` change it. Chromium has its
+own root store and stricter rules, so the two can disagree. Revocation is not checked. If the trust
+store is empty, the command exits with code 1 without loading the page, unless `--no-tls-probe` is
+given.
+
 ### Output Files
 
 - `<host>.har`: the sanitized HAR. Response bodies and submitted data (`postData`) are left out,
@@ -267,9 +323,11 @@ TTLs are what each resolver reported, which is usually the time left in its cach
   `routing` the snapshots used, with their dates and URLs, and `update_check`. The host's `dns`
   has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with the UTC time of
   each query, and `a_differs` and `aaaa_differs`; hosts that are not DNS names have the reason
-  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. Fields
-  the browser did not report are `null`, and so are the routing fields with `--no-routing` and
-  the DNS fields with `--no-dns`.
+  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. The host's
+  `tls_probes` has the result of [Hartography's own handshake](#tls-probes), one per port, and the
+  top-level `tls_probes` the trust store, the timeout and how the probes ended. Fields the browser
+  did not report are `null`, and so are the routing fields with `--no-routing`, the DNS fields with
+  `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -346,6 +404,7 @@ src/hartography/
 ├── as2org.py       # AS → organization: downloads, caches and reads CAIDA AS2Org
 ├── routing.py      # IP → AS with originet, and the share of each organization
 ├── dns.py          # CNAME, A, AAAA, TTLs and zone of each host, per resolver
+├── tls.py          # own TLS handshakes: certificate, validation, versions
 ├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
@@ -378,7 +437,8 @@ uv run pytest -m behaviour --no-cov
 
 `pytest` enforces a 90 % coverage floor and requires every test to carry exactly one of the
 markers `math` or `behaviour`. Tests never touch the internet: captures run against a local
-HTTP and HTTPS server, and DNS lookups against local DNS servers.
+HTTP and HTTPS server, DNS lookups against local DNS servers, and TLS probes against local TLS
+servers with throwaway CAs.
 
 ### Code Quality
 
@@ -405,7 +465,7 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:46 UTC). `--dns 1.1.1.1`
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:51 UTC). `--dns 1.1.1.1`
 makes Cloudflare's resolver the container's system resolver, so `system` and `cloudflare` are the
 same resolver here:
 
@@ -415,46 +475,48 @@ $ docker run --rm --ipc=host --dns 1.1.1.1 \
     --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
     hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
-chromium 160.0.8195.19, 10 hosts, 82 requests, 0 failed, 1815557 bytes
+chromium 160.0.8195.19, 10 hosts, 82 requests, 0 failed, 1815488 bytes
 
-HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER
-www.argentina.gob.ar           104.26.5.183     AS13335   Cloudflare, Inc.        56       0  777390  TLS 1.3  YE1
-www.googletagmanager.com       142.251.153.11   AS15169   Google LLC               2       0  382670  TLS 1.3  WR2
-static.botmaker.com            169.150.236.97   AS60068   Datacamp Limited         5       0  354654  TLS 1.3  YE2
-fonts.gstatic.com              142.250.114.94   AS15169   Google LLC               4       0  105805  QUIC     WR2
-storage.googleapis.com         142.251.186.207  AS15169   Google LLC               1       0   97078  TLS 1.3  WR2
-cdnjs.cloudflare.com           104.17.24.14     AS13335   Cloudflare, Inc.         3       0   85152  QUIC     WE1
-fonts.googleapis.com           172.253.135.95   AS15169   Google LLC               6       0    9910  TLS 1.3  WR2
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2337  TLS 1.3  Sectigo Public Server Authentication CA DV R36
-www.google-analytics.com       142.250.113.139  AS15169   Google LLC               1       0     561  TLS 1.3  WR2
-pagead2.googlesyndication.com  142.251.150.155  AS15169   Google LLC               2       0       0  QUIC     WR2
+HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER                                          PROBE
+www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777501  TLS 1.3  YE1                                             valid, 73d left
+www.googletagmanager.com       142.251.154.11   AS15169   Google LLC               2       0  382683  TLS 1.3  WR2                                             valid, 67d left
+static.botmaker.com            185.93.1.247     AS60068   Datacamp Limited         5       0  354640  TLS 1.3  YE2                                             valid, 62d left
+fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2                                             valid, 67d left
+storage.googleapis.com         34.153.2.27      AS396982  Google LLC               1       0   97083  TLS 1.3  WR2                                             valid, 67d left
+cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85152  QUIC     WE1                                             valid, 48d left
+fonts.googleapis.com           192.178.220.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2                                             valid, 67d left
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2340  TLS 1.3  Sectigo Public Server Authentication CA DV R36  valid, 191d left
+www.google-analytics.com       142.250.114.139  AS15169   Google LLC               1       0     561  TLS 1.3  WR2                                             valid, 67d left
+pagead2.googlesyndication.com  142.251.150.155  AS15169   Google LLC               2       0       0  QUIC     WR2                                             valid, 67d left
 
 ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   72.0  862542     47.5
-Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        16   19.5  596024     32.8
-Datacamp Limited           GB             AS60068 CDN77                          5    6.1  354654     19.5
-Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.4    2337      0.1
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   72.0  862653     47.5
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        15   18.3  498772     27.5
+Datacamp Limited           GB             AS60068 CDN77                          5    6.1  354640     19.5
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         3    3.7   99423      5.5
 
 HOST                           DNS ZONE               NAMESERVERS                    CNAME TO                   A                   SAME ADDRESSES
 www.argentina.gob.ar           argentina.gob.ar       michelle.ns.cloudflare.com +1  -                          104.26.4.183 +2     yes
 www.googletagmanager.com       googletagmanager.com   ns1.google.com +3              -                          142.251.150.11 +7   yes
-static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  185.93.1.246        no
-fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          142.250.114.94      no
-storage.googleapis.com         googleapis.com         ns1.google.com +3              -                          142.250.113.207 +6  no
+static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  185.93.1.242        no
+fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          173.194.208.94      no
+storage.googleapis.com         googleapis.com         ns1.google.com +3              -                          34.3.0.27 +7        no
 cdnjs.cloudflare.com           cdnjs.cloudflare.com   dylan.ns.cloudflare.com +1     -                          104.17.24.14 +1     yes
-fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          142.251.186.95      no
+fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          142.250.113.95      no
 go.botmaker.com                botmaker.com           pdns07.domaincontrol.com +1    -                          35.190.124.183      yes
-www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          142.250.114.100 +5  no
+www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          172.253.135.100 +5  no
 pagead2.googlesyndication.com  googlesyndication.com  ns1.google.com +3              -                          142.251.150.155 +7  yes
 
 Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
 DNS:     system 1.1.1.1, cloudflare 1.1.1.1, google 8.8.8.8, quad9 9.9.9.9
+Probes:  own TLS handshakes with 10 servers; trust store: OpenSSL default (/usr/lib/ssl/cert.pem, /usr/lib/ssl/certs)
 HAR:     /out/www.argentina.gob.ar.har
 Summary: /out/www.argentina.gob.ar.summary.json
 ```
 
-`fonts.googleapis.com` shows why DNS and hosting are kept apart: Chromium was served by
-`172.253.135.95`, an address that none of the lookups made after the page loaded returned.
+`static.botmaker.com` shows why DNS and hosting are kept apart: Chromium was served by
+`185.93.1.247`, an address that none of the lookups made after the page loaded returned. The TLS
+probe connected to the address Chromium used.
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.
