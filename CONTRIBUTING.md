@@ -6,7 +6,7 @@ pull requests.
 ## Setup
 
 ```bash
-git clone git@github.com:estcarisimo/hartography.git && cd hartography
+git clone https://github.com/estcarisimo/hartography.git && cd hartography
 uv sync --locked
 uv run playwright install chromium
 uv run pre-commit install
