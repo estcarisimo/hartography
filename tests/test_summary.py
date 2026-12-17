@@ -56,6 +56,7 @@ HOSTS = [
 RESULT = CaptureResult(
     url="https://www.example.test/",
     final_url="https://www.example.test/home",
+    page_status=200,
     browser_version="160.0.8195.19",
     started_at=datetime(2026, 12, 16, 21, 0, tzinfo=UTC),
     har_path=Path("/out/www.example.test.har"),
@@ -71,6 +72,7 @@ def test_build_summary() -> None:
         "browser": "chromium 160.0.8195.19",
         "url": "https://www.example.test/",
         "final_url": "https://www.example.test/home",
+        "page_status": 200,
         "captured_at": "2026-12-16T21:00:00+00:00",
         "har": "www.example.test.har",
         "routing": None,

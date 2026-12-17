@@ -15,9 +15,12 @@ are removed. Other headers, sizes, server IPs and TLS details are kept.
 
 ## `<host>.summary.json`
 
+- **`page_status`** is the HTTP status of the page at `final_url`, after redirects. Statuses of
+  subresources and iframes are only in the HAR. If it is 400 or higher, the rest of the summary
+  describes the [error page](options.md#when-the-page-is-an-error) the server returned.
 - **One record per host** has requests, failed requests, bytes, server IPs, TLS details and, under
   `addresses`, the prefix, origin ASes and organizations of each IP. Requests that never got a
-  response count as failed only.
+  response count as failed only. A 403 or a 500 is a response, so it does not count as failed.
 - **`organizations`** has the requests, bytes and shares (fractions from 0 to 1) per
   [organization](attribution.md).
 - **`routing`** has the snapshots used, with their dates and URLs, and `update_check`.

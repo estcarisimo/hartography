@@ -9,7 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from playwright.sync_api import Browser, BrowserContext, Error, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Error,
+    Frame,
+    Page,
+    Response,
+    sync_playwright,
+)
 
 from hartography.browser import launch_chromium
 from hartography.har import load_har, sanitize
@@ -18,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 SCHEMES = frozenset({"http", "https"})
 SCHEME_PREFIX = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+STATUSES_WITHOUT_DOCUMENT = frozenset({204, 205})
 
 
 class CaptureError(RuntimeError):
@@ -34,6 +43,8 @@ class CaptureResult:
         URL that was requested, after normalization.
     final_url : str
         URL of the page after redirects.
+    page_status : int or None
+        HTTP status of the document at ``final_url``, or ``None`` if Chromium reported none.
     browser_version : str
         Version of the Chromium build that loaded the page.
     started_at : datetime
@@ -44,9 +55,70 @@ class CaptureResult:
 
     url: str
     final_url: str
+    page_status: int | None
     browser_version: str
     started_at: datetime
     har_path: Path
+
+
+class _PageStatus:
+    """Follows the HTTP status of the document that a page shows.
+
+    The response that ``page.goto`` returns is not enough: a page can move to another one by
+    itself while it is recorded, and the status has to belong to the page it ended on. Responses
+    to subresources and iframes are ignored.
+
+    Attributes
+    ----------
+    current : int or None
+        Status of the document in the main frame, or ``None`` if Chromium reported none.
+    """
+
+    def __init__(self, page: Page) -> None:
+        """Start following ``page``, which must not have loaded anything yet.
+
+        Parameters
+        ----------
+        page : playwright.sync_api.Page
+            The page to follow.
+        """
+        self.current: int | None = None
+        self._received: int | None = None
+        self._page = page
+        page.on("response", self._on_response)
+        page.on("framenavigated", self._on_navigated)
+
+    def _on_response(self, response: Response) -> None:
+        """Remember the status of a response that may become the page's document.
+
+        Parameters
+        ----------
+        response : playwright.sync_api.Response
+            Any response the page received. The browser stays on the old document after a 204 or
+            a 205, so those do not count.
+        """
+        if (
+            response.request.is_navigation_request()
+            and response.frame == self._page.main_frame
+            and response.status not in STATUSES_WITHOUT_DOCUMENT
+        ):
+            self._received = response.status
+
+    def _on_navigated(self, frame: Frame) -> None:
+        """Take the remembered status when the main frame shows a new document.
+
+        Parameters
+        ----------
+        frame : playwright.sync_api.Frame
+            The frame that navigated. An HTTP URL without a new response is the same document
+            under another URL, as after ``history.pushState``, and keeps its status. Any other
+            URL, such as ``about:blank``, has none.
+        """
+        if frame != self._page.main_frame:
+            return
+        if self._received is not None or urlsplit(frame.url).scheme not in SCHEMES:
+            self.current = self._received
+        self._received = None
 
 
 def normalize_url(raw: str) -> str:
@@ -123,7 +195,7 @@ def capture(
     Returns
     -------
     CaptureResult
-        The final URL, the browser version and where the HAR is.
+        The final URL and its HTTP status, the browser version and where the HAR is.
 
     Raises
     ------
@@ -152,13 +224,14 @@ def capture(
                     raise CaptureError(
                         f"could not open a browser for {url}: {error.message}"
                     ) from error
-                final_url = _record(context, url, timeout=timeout, settle=settle)
+                final_url, page_status = _record(context, url, timeout=timeout, settle=settle)
             finally:
                 _close_browser(browser)
         _save_sanitized(recording, har_path)
     return CaptureResult(
         url=url,
         final_url=final_url,
+        page_status=page_status,
         browser_version=browser_version,
         started_at=started_at,
         har_path=har_path,
@@ -211,7 +284,9 @@ def _close_browser(browser: Browser) -> None:
         logger.warning("could not close the browser: %s", error.message)
 
 
-def _record(context: BrowserContext, url: str, *, timeout: float, settle: float) -> str:
+def _record(
+    context: BrowserContext, url: str, *, timeout: float, settle: float
+) -> tuple[str, int | None]:
     """Load ``url`` in ``context``, keep recording for ``settle`` seconds, then close it.
 
     Closing the context writes the HAR.
@@ -229,8 +304,8 @@ def _record(context: BrowserContext, url: str, *, timeout: float, settle: float)
 
     Returns
     -------
-    str
-        URL of the page after redirects.
+    tuple of str and int or None
+        URL of the page after redirects, and its HTTP status if Chromium reported one.
 
     Raises
     ------
@@ -238,7 +313,7 @@ def _record(context: BrowserContext, url: str, *, timeout: float, settle: float)
         If the page does not load or the HAR cannot be written.
     """
     try:
-        final_url = _load(context, url, timeout=timeout, settle=settle)
+        loaded = _load(context, url, timeout=timeout, settle=settle)
     except CaptureError:
         _discard(context, url)
         raise
@@ -246,10 +321,12 @@ def _record(context: BrowserContext, url: str, *, timeout: float, settle: float)
         context.close()
     except Error as error:
         raise CaptureError(f"could not write the HAR for {url}: {error.message}") from error
-    return final_url
+    return loaded
 
 
-def _load(context: BrowserContext, url: str, *, timeout: float, settle: float) -> str:
+def _load(
+    context: BrowserContext, url: str, *, timeout: float, settle: float
+) -> tuple[str, int | None]:
     """Open a page in ``context``, load ``url`` and wait ``settle`` seconds.
 
     Parameters
@@ -265,8 +342,8 @@ def _load(context: BrowserContext, url: str, *, timeout: float, settle: float) -
 
     Returns
     -------
-    str
-        URL of the page after redirects.
+    tuple of str and int or None
+        URL of the page after redirects, and its HTTP status if Chromium reported one.
 
     Raises
     ------
@@ -275,13 +352,14 @@ def _load(context: BrowserContext, url: str, *, timeout: float, settle: float) -
     """
     try:
         page = context.new_page()
+        status = _PageStatus(page)
         logger.debug("loading %s", url)
         try:
             page.goto(url, wait_until="load", timeout=timeout * 1000)
         except Error as error:
             raise CaptureError(f"could not load {url}: {error.message}") from error
         page.wait_for_timeout(settle * 1000)
-        return page.url
+        return page.url, status.current
     except Error as error:
         raise CaptureError(f"capture of {url} failed: {error.message}") from error
 

@@ -43,6 +43,19 @@ Chromium refuses a page whose certificate it does not trust (expired, self-signe
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway. Its
 TLS details still show who signed the certificate.
 
+## When the page is an error
+
+`capture` prints the HTTP status of the page below its URLs. If the status is 400 or higher, it
+also prints a warning: the tables describe the error page the server returned, not the site's
+normal page. The status does not say why. A block on automated browsers, a rule for your IP address
+or country, and an outage can look the same.
+
+The HAR and the summary are still written, because they record what the server sent, and the exit
+code is 0. A script should read [`page_status`](output.md#hostsummaryjson) in the summary.
+
+Chromium does not load an error that has no body. The capture then fails with
+`ERR_HTTP_RESPONSE_CODE_FAILURE` and exit code 1, and writes no files.
+
 ## Examples
 
 ```bash
@@ -80,7 +93,8 @@ uv run hartography capture example.com -o out --force --tls-timeout 10
 
 ## Exit codes
 
-- **0**: the command finished. Failed DNS lookups and TLS probes do not change the exit code.
+- **0**: the command finished. Failed DNS lookups, failed TLS probes and a page that answers with an
+  [HTTP error](#when-the-page-is-an-error) do not change the exit code.
 - **1**: the command failed, and the message says why:
   - Chromium or its [sandbox](chromium-sandbox.md) did not start, or the page did not load.
   - An earlier capture of the same host exists and `--force` is not given.

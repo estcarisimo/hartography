@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
 from nameservers import Nameserver, serve_dns
-from sites import LocalServer, serve
+from sites import LocalServer, Page, serve, serve_pages
 from typer.testing import CliRunner
 
 from hartography import __version__
@@ -93,7 +93,9 @@ def test_without_verbose_no_debug_messages(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def _fake_capture(
-    har: Mapping[str, object], seen: dict[str, object] | None = None
+    har: Mapping[str, object],
+    seen: dict[str, object] | None = None,
+    page_status: int | None = 200,
 ) -> Callable[..., CaptureResult]:
     def run(url: str, har_path: Path, **options: object) -> CaptureResult:
         if seen is not None:
@@ -102,6 +104,7 @@ def _fake_capture(
         return CaptureResult(
             url=url,
             final_url=url,
+            page_status=page_status,
             browser_version="1.2.3.4",
             started_at=datetime(2026, 12, 16, tzinfo=UTC),
             har_path=har_path,
@@ -136,14 +139,52 @@ def test_capture_writes_har_and_summary(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert result.exit_code == 0, result.output
     lines = result.stdout.splitlines()
     assert lines[0] == "https://www.example.test/ -> https://www.example.test/"
-    assert lines[1] == "chromium 1.2.3.4, 2 hosts, 2 requests, 0 failed, 4600 bytes"
-    assert lines[3].startswith("HOST")
-    assert lines[4].startswith("cdn.example.test")
+    assert lines[1] == "page status: HTTP 200"
+    assert lines[2] == "chromium 1.2.3.4, 2 hosts, 2 requests, 0 failed, 4600 bytes"
+    assert lines[4].startswith("HOST")
+    assert lines[5].startswith("cdn.example.test")
     assert lines[-2] == f"HAR:     {out / 'www.example.test.har'}"
     assert lines[-1] == f"Summary: {out / 'www.example.test.summary.json'}"
     summary = json.loads((out / "www.example.test.summary.json").read_text())
     assert [host["host"] for host in summary["hosts"]] == ["cdn.example.test", "www.example.test"]
     assert summary["har"] == "www.example.test.har"
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("page_status", [400, 403, 503])
+def test_capture_warns_that_the_tables_describe_an_error_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page_status: int
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR, page_status=page_status))
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[1:3] == [
+        f"page status: HTTP {page_status}",
+        "WARNING: the server returned an error page. The tables below describe that page, not the "
+        "site's normal page.",
+    ]
+    assert any(line.startswith("HOST") for line in lines[3:])
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert summary["page_status"] == page_status
+    assert (tmp_path / "www.example.test.har").is_file()
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("page_status", "line"),
+    [(None, "page status: not reported by Chromium"), (399, "page status: HTTP 399")],
+)
+def test_capture_shows_a_status_below_400_or_missing_without_a_warning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page_status: int | None, line: str
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR, page_status=page_status))
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines()[1] == line
+    assert "WARNING" not in result.output
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert summary["page_status"] == page_status
 
 
 @pytest.mark.behaviour
@@ -195,6 +236,27 @@ def test_capture_end_to_end(http_site: str, tmp_path: Path) -> None:
     summary = json.loads(next(tmp_path.glob("localhost_*.summary.json")).read_text())
     assert summary["hosts"][0]["host"] == "localhost"
     assert summary["hosts"][0]["server_ips"] == ["127.0.0.1"]
+    assert summary["page_status"] == 200
+
+
+@pytest.mark.behaviour
+def test_capture_of_an_error_page_end_to_end(tmp_path: Path) -> None:
+    pages = {"/": Page(403, '<link rel="stylesheet" href="ok.css">blocked'), "/ok.css": Page(200)}
+    with serve_pages(pages) as url:
+        result = runner.invoke(app, ["capture", url, "-o", str(tmp_path), "--settle", "0.5"])
+    assert result.exit_code == 0, result.output
+    assert "page status: HTTP 403\nWARNING: " in result.stdout
+    assert ", 0 failed, " in result.stdout
+    summary = json.loads(next(tmp_path.glob("*.summary.json")).read_text())
+    assert summary["page_status"] == 403
+    assert summary["hosts"][0]["requests"] >= 2
+    assert summary["hosts"][0]["failed_requests"] == 0
+    (har_path,) = tmp_path.glob("*.har")
+    statuses = {
+        entry["request"]["url"]: entry["response"]["status"]
+        for entry in json.loads(har_path.read_text())["log"]["entries"]
+    }
+    assert (statuses[url], statuses[f"{url}ok.css"]) == (403, 200)
 
 
 @pytest.mark.behaviour
@@ -271,7 +333,7 @@ def test_capture_totals_use_the_singular_for_one(
     monkeypatch.setattr("hartography.cli.capture", _fake_capture(har))
     result = runner.invoke(app, ["capture", "a.example.test", "-o", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert result.stdout.splitlines()[1] == f"chromium 1.2.3.4, {expected}"
+    assert result.stdout.splitlines()[2] == f"chromium 1.2.3.4, {expected}"
 
 
 @pytest.mark.behaviour
@@ -302,9 +364,9 @@ def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path
     result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
     assert result.exit_code == 0, result.output
     lines = result.stdout.splitlines()
-    assert lines[3].split()[:4] == ["HOST", "IPS", "AS", "ORGANIZATION"]
-    assert lines[7].split()[0] == "ORGANIZATION"
-    assert lines[8].split() == [
+    assert lines[4].split()[:4] == ["HOST", "IPS", "AS", "ORGANIZATION"]
+    assert lines[8].split()[0] == "ORGANIZATION"
+    assert lines[9].split() == [
         "Organización",
         "de",
         "Ejemplo",
@@ -541,8 +603,8 @@ def test_capture_probes_the_https_servers_apart_from_chromium(
     assert result.exit_code == 0, result.output
     assert server.connections == before + 4
     lines = result.stdout.splitlines()
-    assert lines[3].endswith("PROBE")
-    assert re.search(r"  valid, \d+d left$", lines[4])
+    assert lines[4].endswith("PROBE")
+    assert re.search(r"  valid, \d+d left$", lines[5])
     assert lines[-3] == f"Probes:  own TLS handshakes with 2 servers; trust store: {ca_file}"
     probed = json.loads(path.read_text())
     assert probed["tls_probes"]["timeout"] == 4

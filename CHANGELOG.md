@@ -23,6 +23,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
+- `hartography capture` no longer passes an error page off as the site. It prints the HTTP status of
+  the page and, from 400 up, a warning that the tables describe the error page the server returned.
+  The summary JSON gains `page_status`, which is `null` if Chromium reported none. The HAR and the
+  summary are still written, and the exit code is still 0.
 - The container image works with any non-root `--user`. Chromium failed to start for a user ID that the
   base image does not define, because it had no writable home directory.
 

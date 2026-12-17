@@ -12,8 +12,10 @@ from sites import (
     SESSION_COOKIE,
     SESSION_PASSWORD,
     SESSION_TOKEN,
+    Page,
     SessionHandler,
     serve,
+    serve_pages,
 )
 
 from hartography.capture import CaptureError, capture, normalize_url
@@ -68,6 +70,93 @@ def test_capture_records_every_request_with_its_server_ip(http_site: str, tmp_pa
     assert host.server_ips == ("127.0.0.1",)
     assert host.transfer_bytes > len("p { color: teal; }\n" * 50)
     assert host.tls is None
+
+
+def _move_to(target: str) -> Page:
+    script = f"setTimeout(() => {{ location = '{target}'; }}, 100)"
+    return Page(200, f"<script>onload = () => {script};</script>")
+
+
+PUSH_STATE = "<script>onload = () => history.pushState(0, '', '/elsewhere');</script>"
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("pages", "final_path", "status"),
+    [
+        pytest.param({"/": Page(200, "hello")}, "", 200, id="good-page"),
+        pytest.param({"/": Page(403, "blocked")}, "", 403, id="error-page"),
+        pytest.param(
+            {"/": Page(302, location="/blocked"), "/blocked": Page(403, "blocked")},
+            "blocked",
+            403,
+            id="redirect-to-an-error",
+        ),
+        pytest.param(
+            {"/": Page(200, '<link rel="stylesheet" href="no.css">'), "/no.css": Page(500)},
+            "",
+            200,
+            id="good-page-with-a-failing-subresource",
+        ),
+        pytest.param(
+            {"/": Page(200, '<iframe src="no.html"></iframe>'), "/no.html": Page(403, "blocked")},
+            "",
+            200,
+            id="good-page-with-a-failing-iframe",
+        ),
+        pytest.param(
+            {"/": Page(403, '<link rel="stylesheet" href="ok.css">'), "/ok.css": Page(200)},
+            "",
+            403,
+            id="error-page-with-good-subresources",
+        ),
+        pytest.param(
+            {"/": Page(403, '<iframe src="ok.html"></iframe>'), "/ok.html": Page(200, "hello")},
+            "",
+            403,
+            id="error-page-with-a-good-iframe",
+        ),
+        pytest.param(
+            {"/": _move_to("/blocked"), "/blocked": Page(403, "blocked")},
+            "blocked",
+            403,
+            id="script-moves-to-an-error",
+        ),
+        pytest.param(
+            {"/": _move_to("/nothing"), "/nothing": Page(204)},
+            "",
+            200,
+            id="script-asks-for-a-page-without-content",
+        ),
+        pytest.param({"/": Page(403, PUSH_STATE)}, "elsewhere", 403, id="new-url-same-document"),
+    ],
+)
+def test_capture_reports_the_status_of_the_page_it_ended_on(
+    tmp_path: Path, pages: dict[str, Page], final_path: str, status: int
+) -> None:
+    with serve_pages(pages) as url:
+        result = capture(url, tmp_path / "page.har", settle=1)
+    assert result.final_url == f"{url}{final_path}"
+    assert result.page_status == status
+
+
+@pytest.mark.behaviour
+def test_capture_reports_no_status_for_a_document_without_a_response(tmp_path: Path) -> None:
+    with serve_pages({"/": _move_to("about:blank")}) as url:
+        result = capture(url, tmp_path / "page.har", settle=1)
+    assert result.final_url == "about:blank"
+    assert result.page_status is None
+
+
+@pytest.mark.behaviour
+def test_capture_fails_on_an_error_without_a_body(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    with (
+        serve_pages({"/": Page(403)}) as url,
+        pytest.raises(CaptureError, match="ERR_HTTP_RESPONSE_CODE_FAILURE"),
+    ):
+        capture(url, har_path, settle=0)
+    assert not har_path.exists()
 
 
 @pytest.mark.behaviour

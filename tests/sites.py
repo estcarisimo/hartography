@@ -5,12 +5,13 @@ import functools
 import socket
 import ssl
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -134,6 +135,41 @@ class TruncatingHandler(QuietHandler):
         self.send_header("Content-Length", "1000")
         self.end_headers()
         self.wfile.write(b"cut short")
+
+
+@dataclass(frozen=True)
+class Page:
+    """The answer to one path: status, HTML body and where it redirects to, if it does."""
+
+    status: int
+    body: str = ""
+    location: str | None = None
+
+
+class PagesHandler(QuietHandler):
+    """Answers each path with its page, and any other path with a 404."""
+
+    def __init__(self, *args: Any, pages: Mapping[str, Page]) -> None:
+        self.pages = pages
+        super().__init__(*args)
+
+    def do_GET(self) -> None:
+        """Send the page of the requested path."""
+        page = self.pages.get(self.path, Page(404, "not found"))
+        body = page.body.encode()
+        self.send_response(page.status)
+        self.send_header("Content-Type", "text/css" if self.path.endswith(".css") else "text/html")
+        if page.location is not None:
+            self.send_header("Location", page.location)
+        if page.status != HTTPStatus.NO_CONTENT:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def serve_pages(pages: Mapping[str, Page]) -> AbstractContextManager[str]:
+    """Serve ``pages``, keyed by path, over HTTP on 127.0.0.1 and yield the base URL."""
+    return _serve_http(functools.partial(PagesHandler, pages=pages))
 
 
 def serve_directory(root: Path) -> AbstractContextManager[str]:
