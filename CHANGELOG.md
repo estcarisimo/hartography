@@ -20,7 +20,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   dataset snapshots used, the error, or `null`).
 - The container image keeps the routing datasets in `/cache`, writable by any user, so a named
   volume there saves the download between runs.
-
 - README rewritten in the house style: installation with uv or pip, an options table, output
   files, development sections, a project documentation table, a BibTeX citation and related
   resources.

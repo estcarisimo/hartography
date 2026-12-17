@@ -30,7 +30,7 @@ def routing_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[
 
     monkeypatch.setattr("hartography.cli.load_routing", load_routing)
     monkeypatch.delenv("HARTOGRAPHY_CACHE_DIR", raising=False)
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setattr("hartography.cli.default_cache_dir", lambda: tmp_path / "default")
     return calls
 
 
@@ -329,7 +329,7 @@ def test_capture_reports_origins_and_organizations(
     assert lines[7].split() == ["ORGANIZATION", "CC", "ASN", "HOSTS", "REQUESTS", "BYTES", "SHARE"]
     assert lines[8].split() == ["Example", "CDN", "US", "AS64510", "1", "1", "3400", "73.9%"]
     assert lines[9].split() == ["Example", "Hosting", "AR", "AS64500", "1", "1", "1200", "26.1%"]
-    assert routing_calls == [{"cache_dir": tmp_path / "xdg" / "hartography", "offline": False}]
+    assert routing_calls == [{"cache_dir": tmp_path / "default", "offline": False}]
     summary = json.loads((out / "www.example.test.summary.json").read_text())
     assert summary["routing"]["snapshots"][-1]["dataset"] == "as2org"
     assert [org["org_id"] for org in summary["organizations"]] == ["ORG-CDN", "ORG-EX"]

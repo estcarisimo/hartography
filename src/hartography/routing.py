@@ -11,9 +11,10 @@ import json
 import logging
 import os
 import re
+import tempfile
 import time
-import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -307,16 +308,20 @@ def read_as2org(path: Path) -> dict[int, AsInfo]:
     Raises
     ------
     RoutingError
-        If the file cannot be read or decompressed.
+        If the file cannot be read or decompressed, or holds no AS records.
     """
     try:
         if path.suffix == ".gz":
             with gzip.open(path, mode="rt", encoding="utf-8") as stream:
-                return parse_as2org(stream)
-        with path.open(encoding="utf-8") as stream:
-            return parse_as2org(stream)
-    except (OSError, EOFError, UnicodeDecodeError) as error:
+                table = parse_as2org(stream)
+        else:
+            with path.open(encoding="utf-8") as stream:
+                table = parse_as2org(stream)
+    except (OSError, EOFError, UnicodeDecodeError, zlib.error) as error:
         raise RoutingError(f"could not read the AS Organizations file {path}: {error}") from error
+    if not table:
+        raise RoutingError(f"the AS Organizations file {path} holds no AS records")
+    return table
 
 
 def as2org_date(path: Path) -> str | None:
@@ -410,7 +415,10 @@ def fetch_as2org(cache_dir: Path, *, offline: bool = False, opener: Opener = _op
     newest = cached[-1] if cached else None
     if offline:
         if newest is None:
-            raise RoutingError(f"no AS Organizations snapshot is cached in {directory}")
+            raise RoutingError(
+                f"no AS Organizations snapshot is cached in {directory}; "
+                "run once without --offline to download it"
+            )
         return newest
     checked = directory / ".checked"
     if (
@@ -432,9 +440,10 @@ def fetch_as2org(cache_dir: Path, *, offline: bool = False, opener: Opener = _op
         return target
     except (OSError, http.client.HTTPException, RoutingError) as error:
         if newest is None:
-            raise RoutingError(f"could not download the AS Organizations dataset: {error}") from (
-                error
-            )
+            raise RoutingError(
+                f"could not download the AS Organizations dataset: {error}; "
+                "check the connection or pass --no-asn"
+            ) from error
         logger.warning("using the cached %s; could not check for a newer one: %s", newest, error)
         return newest
 
@@ -460,7 +469,7 @@ def _valid_names(listing: str) -> set[str]:
 
 
 def _download(url: str, target: Path, opener: Opener) -> None:
-    """Download a file next to ``target`` and move it into place once complete.
+    """Download a file next to ``target`` and move it into place once it is complete and readable.
 
     Parameters
     ----------
@@ -474,19 +483,82 @@ def _download(url: str, target: Path, opener: Opener) -> None:
     Raises
     ------
     OSError
-        If the download or the write fails; no partial file is left behind.
+        If the download or the write fails.
+    RoutingError
+        If the download is shorter than announced or is not a readable AS Organizations file.
+
+    Notes
+    -----
+    Each download goes to its own temporary file, so captures sharing a cache never write over
+    each other, and no partial file is left behind.
     """
     target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(f"{target.name}.partial")
+    with tempfile.NamedTemporaryFile(
+        dir=target.parent, prefix=".download-", suffix=".jsonl.gz", delete=False
+    ) as output:
+        partial = Path(output.name)
     try:
-        with opener(url) as response, partial.open("wb") as output:
+        received = 0
+        with opener(url) as response, partial.open("wb") as stream:
+            expected = _content_length(response)
             while chunk := response.read(1 << 20):
-                output.write(chunk)
+                stream.write(chunk)
+                received += len(chunk)
+        if expected is not None and received != expected:
+            raise RoutingError(f"downloaded {received} of {expected} bytes from {url}")
+        read_as2org(partial)
         partial.replace(target)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
     logger.debug("downloaded %s to %s", url, target)
+
+
+def _content_length(response: IO[bytes]) -> int | None:
+    """Return the size a response announces, if it announces a valid one.
+
+    Parameters
+    ----------
+    response : file-like
+        An open response; HTTP responses carry ``headers``.
+
+    Returns
+    -------
+    int or None
+        The ``Content-Length`` in bytes, or ``None``.
+    """
+    headers = getattr(response, "headers", None)
+    value = headers.get("Content-Length") if headers is not None else None
+    if value is None or not str(value).isdecimal():
+        return None
+    return int(value)
+
+
+def _read_cached_as2org(path: Path) -> dict[int, AsInfo]:
+    """Read a cached AS Organizations file, dropping it from the cache when it is unreadable.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        A cached snapshot.
+
+    Returns
+    -------
+    dict of int to AsInfo
+        See :func:`parse_as2org`.
+
+    Raises
+    ------
+    RoutingError
+        If the file cannot be read; it and the weekly check mark are deleted so the next
+        capture downloads a fresh copy.
+    """
+    try:
+        return read_as2org(path)
+    except RoutingError as error:
+        path.unlink(missing_ok=True)
+        (path.parent / ".checked").unlink(missing_ok=True)
+        raise RoutingError(f"{error}; deleted it, run again to download a fresh copy") from error
 
 
 def load_routing(cache_dir: Path, *, offline: bool = False) -> RoutingData:
@@ -512,13 +584,16 @@ def load_routing(cache_dir: Path, *, offline: bool = False) -> RoutingData:
     try:
         table = Table.from_caida(cache_dir=cache_dir / "pfx2as", offline=offline)
     except (RuntimeError, OSError, ValueError) as error:
-        raise RoutingError(f"could not load CAIDA's prefix-to-AS snapshot: {error}") from error
+        hint = "run once without --offline to download it" if offline else "or pass --no-asn"
+        raise RoutingError(
+            f"could not load CAIDA's prefix-to-AS snapshot: {error}; {hint}"
+        ) from error
     as2org_path = fetch_as2org(cache_dir, offline=offline)
     snapshots = (
         *pfx2as_snapshots(table),
         Snapshot("as2org", as2org_date(as2org_path), as2org_path.name),
     )
-    return RoutingData(table=table, as2org=read_as2org(as2org_path), snapshots=snapshots)
+    return RoutingData(table=table, as2org=_read_cached_as2org(as2org_path), snapshots=snapshots)
 
 
 def pfx2as_snapshots(table: Table) -> tuple[Snapshot, ...]:

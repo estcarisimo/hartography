@@ -89,6 +89,24 @@ def test_read_as2org_reports_a_corrupt_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.behaviour
+def test_read_as2org_reports_a_corrupted_deflate_body(tmp_path: Path) -> None:
+    payload = bytearray(gzip.compress(as2org_text().encode()))
+    payload[30:60] = bytes(byte ^ 0xFF for byte in payload[30:60])
+    broken = tmp_path / "20261001.as-org2info.jsonl.gz"
+    broken.write_bytes(bytes(payload))
+    with pytest.raises(RoutingError, match="could not read the AS Organizations file"):
+        read_as2org(broken)
+
+
+@pytest.mark.behaviour
+def test_read_as2org_rejects_a_file_without_as_records(tmp_path: Path) -> None:
+    page = tmp_path / "20261001.as-org2info.jsonl.gz"
+    page.write_bytes(gzip.compress(b"<html>Service unavailable</html>\n"))
+    with pytest.raises(RoutingError, match="holds no AS records"):
+        read_as2org(page)
+
+
+@pytest.mark.behaviour
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
@@ -131,6 +149,12 @@ class FakeServer:
         return io.BytesIO(self.files[url])
 
 
+class SizedResponse(io.BytesIO):
+    def __init__(self, body: bytes, length: int) -> None:
+        super().__init__(body)
+        self.headers = {"Content-Length": str(length)}
+
+
 def _server(fail: set[str] | None = None) -> FakeServer:
     payload = gzip.compress(as2org_text().encode())
     return FakeServer(
@@ -149,7 +173,10 @@ def test_fetch_as2org_downloads_the_newest_listed_snapshot(tmp_path: Path) -> No
     assert path == tmp_path / "as2org" / "20261001.as-org2info.jsonl.gz"
     assert read_as2org(path)[64500] == HOST
     assert server.requests == [AS2ORG_BASE_URL, AS2ORG_BASE_URL + "20261001.as-org2info.jsonl.gz"]
-    assert not list((tmp_path / "as2org").glob("*.partial"))
+    assert sorted(item.name for item in (tmp_path / "as2org").iterdir()) == [
+        ".checked",
+        "20261001.as-org2info.jsonl.gz",
+    ]
 
 
 @pytest.mark.behaviour
@@ -183,9 +210,9 @@ def test_fetch_as2org_falls_back_to_the_cache_when_offline_or_unreachable(
 
 @pytest.mark.behaviour
 def test_fetch_as2org_without_a_cache_reports_why(tmp_path: Path) -> None:
-    with pytest.raises(RoutingError, match="no AS Organizations snapshot is cached"):
+    with pytest.raises(RoutingError, match="cached .*; run once without --offline"):
         fetch_as2org(tmp_path, offline=True, opener=_server())
-    with pytest.raises(RoutingError, match="could not download the AS Organizations dataset"):
+    with pytest.raises(RoutingError, match="could not download .*; check the connection or pass"):
         fetch_as2org(tmp_path, opener=_server({AS2ORG_BASE_URL}))
     empty = FakeServer({AS2ORG_BASE_URL: b"<html></html>"})
     with pytest.raises(RoutingError, match="no AS Organizations snapshot is listed"):
@@ -207,6 +234,36 @@ def test_a_failed_download_leaves_no_partial_file(tmp_path: Path) -> None:
         return server(url)
 
     with pytest.raises(RoutingError, match="connection reset"):
+        fetch_as2org(tmp_path, opener=opener)
+    assert list((tmp_path / "as2org").iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_a_short_download_is_not_cached(tmp_path: Path) -> None:
+    server = _server()
+    payload = gzip.compress(as2org_text().encode())
+
+    def opener(url: str) -> IO[bytes]:
+        if url.endswith(".jsonl.gz"):
+            return SizedResponse(payload[: len(payload) // 2], len(payload))
+        return server(url)
+
+    with pytest.raises(RoutingError, match=f"downloaded {len(payload) // 2} of {len(payload)}"):
+        fetch_as2org(tmp_path, opener=opener)
+    assert list((tmp_path / "as2org").iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_an_unreadable_download_is_not_cached(tmp_path: Path) -> None:
+    server = _server()
+    payload = gzip.compress(as2org_text().encode())
+
+    def opener(url: str) -> IO[bytes]:
+        if url.endswith(".jsonl.gz"):
+            return io.BytesIO(payload[: len(payload) // 2])
+        return server(url)
+
+    with pytest.raises(RoutingError, match="could not read the AS Organizations file"):
         fetch_as2org(tmp_path, opener=opener)
     assert list((tmp_path / "as2org").iterdir()) == []
 
@@ -345,14 +402,35 @@ def test_load_routing_uses_the_cache_directory(
 
 
 @pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("offline", "hint"),
+    [(False, "or pass --no-asn"), (True, "run once without --offline to download it")],
+)
 def test_load_routing_reports_a_prefix_table_failure(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offline: bool, hint: str
 ) -> None:
     with (
         _patched_from_caida(monkeypatch, tmp_path, RuntimeError("proxy said no")),
-        pytest.raises(RoutingError, match="prefix-to-AS snapshot: proxy said no"),
+        pytest.raises(RoutingError, match=f"prefix-to-AS snapshot: proxy said no; {hint}$"),
     ):
-        load_routing(tmp_path)
+        load_routing(tmp_path, offline=offline)
+
+
+@pytest.mark.behaviour
+def test_load_routing_drops_an_unreadable_cached_snapshot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    directory = tmp_path / "cache" / "as2org"
+    directory.mkdir(parents=True)
+    broken = directory / "20261001.as-org2info.jsonl.gz"
+    broken.write_bytes(gzip.compress(as2org_text().encode())[:40])
+    (directory / ".checked").touch()
+    with (
+        _patched_from_caida(monkeypatch, tmp_path),
+        pytest.raises(RoutingError, match="deleted it, run again to download a fresh copy"),
+    ):
+        load_routing(tmp_path / "cache", offline=True)
+    assert list(directory.iterdir()) == []
 
 
 @pytest.mark.behaviour
