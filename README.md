@@ -331,32 +331,33 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:13 UTC):
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:31 UTC):
 
 ```console
-$ docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
-    -v hartography-cache:/cache hartography capture www.argentina.gob.ar
+$ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+    --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
+    hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
-chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1815233 bytes
+chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1814974 bytes
 
 HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER
-www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777265  TLS 1.3  YE1
-www.googletagmanager.com       142.251.151.11   AS15169   Google LLC               2       0  382659  TLS 1.3  WR2
-static.botmaker.com            185.93.1.251     AS60068   Datacamp Limited         5       0  354645  TLS 1.3  YE2
-fonts.gstatic.com              172.253.156.94   AS15169   Google LLC               4       0  105805  QUIC     WR2
-storage.googleapis.com         142.250.113.207  AS15169   Google LLC               1       0   97081  TLS 1.3  WR2
-cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85153  QUIC     WE1
+www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777516  TLS 1.3  YE1
+www.googletagmanager.com       142.251.157.11   AS15169   Google LLC               2       0  382706  TLS 1.3  WR2
+static.botmaker.com            143.244.60.197   AS60068   Datacamp Limited         5       0  354645  TLS 1.3  YE2
+fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2
+storage.googleapis.com         142.250.114.207  AS15169   Google LLC               1       0   97083  TLS 1.3  WR2
+cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85141  QUIC     WE1
 fonts.googleapis.com           142.250.115.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2342  TLS 1.3  Sectigo Public Server Authentication CA DV R36
-www.google.com                 142.251.157.119  AS15169   Google LLC               1       0     560  TLS 1.3  WR2
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2335  TLS 1.3  Sectigo Public Server Authentication CA DV R36
+www.google.com                 142.251.151.119  AS15169   Google LLC               1       0      20  QUIC     WR2
 pagead2.googlesyndication.com  -                -         -                        0       4       0  -        -
 www.google-analytics.com       -                -         -                        0       1       0  -        -
 
-ORGANIZATION               AS        REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           AS13335         59   73.8  862418     47.5
-Google LLC [GOGL-ARIN]     AS15169         14   17.5  595828     32.8
-Datacamp Limited           AS60068          5    6.2  354645     19.5
-Google LLC [GOOGL-2-ARIN]  AS396982         2    2.5    2342      0.1
+ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  862657     47.5
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.5  595337     32.8
+Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354645     19.5
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.5    2335      0.1
 
 Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
 HAR:     /out/www.argentina.gob.ar.har
