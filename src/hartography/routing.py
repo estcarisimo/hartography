@@ -498,6 +498,7 @@ def _download(url: str, target: Path, opener: Opener) -> None:
     ) as output:
         partial = Path(output.name)
     try:
+        partial.chmod(0o666 & ~_umask())
         received = 0
         with opener(url) as response, partial.open("wb") as stream:
             expected = _content_length(response)
@@ -512,6 +513,19 @@ def _download(url: str, target: Path, opener: Opener) -> None:
         partial.unlink(missing_ok=True)
         raise
     logger.debug("downloaded %s to %s", url, target)
+
+
+def _umask() -> int:
+    """Return the process umask without changing it.
+
+    Returns
+    -------
+    int
+        The current umask.
+    """
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def _content_length(response: IO[bytes]) -> int | None:
@@ -534,13 +548,15 @@ def _content_length(response: IO[bytes]) -> int | None:
     return int(value)
 
 
-def _read_cached_as2org(path: Path) -> dict[int, AsInfo]:
-    """Read a cached AS Organizations file, dropping it from the cache when it is unreadable.
+def _read_cached_as2org(path: Path, *, offline: bool = False) -> dict[int, AsInfo]:
+    """Read a cached AS Organizations file, dropping it from the cache when it is damaged.
 
     Parameters
     ----------
     path : pathlib.Path
         A cached snapshot.
+    offline : bool
+        Whether this run stays offline; it changes the advice in the error.
 
     Returns
     -------
@@ -550,15 +566,23 @@ def _read_cached_as2org(path: Path) -> dict[int, AsInfo]:
     Raises
     ------
     RoutingError
-        If the file cannot be read; it and the weekly check mark are deleted so the next
-        capture downloads a fresh copy.
+        If the file cannot be read. A damaged file and the weekly check mark are deleted so the
+        next online capture downloads a fresh copy; a file this user may not read is kept.
     """
     try:
         return read_as2org(path)
     except RoutingError as error:
-        path.unlink(missing_ok=True)
-        (path.parent / ".checked").unlink(missing_ok=True)
-        raise RoutingError(f"{error}; deleted it, run again to download a fresh copy") from error
+        if isinstance(error.__cause__, PermissionError):
+            raise RoutingError(f"{error}; check the permissions of {path.parent}") from error
+        try:
+            path.unlink(missing_ok=True)
+            (path.parent / ".checked").unlink(missing_ok=True)
+        except OSError as unlink_error:
+            raise RoutingError(
+                f"{error}; could not delete it ({unlink_error}), delete it by hand"
+            ) from error
+        again = "run again without --offline" if offline else "run again"
+        raise RoutingError(f"{error}; deleted it, {again} to download a fresh copy") from error
 
 
 def load_routing(cache_dir: Path, *, offline: bool = False) -> RoutingData:
@@ -584,16 +608,23 @@ def load_routing(cache_dir: Path, *, offline: bool = False) -> RoutingData:
     try:
         table = Table.from_caida(cache_dir=cache_dir / "pfx2as", offline=offline)
     except (RuntimeError, OSError, ValueError) as error:
-        hint = "run once without --offline to download it" if offline else "or pass --no-asn"
+        first = (
+            "run once without --offline to download it"
+            if offline
+            else "check the connection or pass --no-asn"
+        )
         raise RoutingError(
-            f"could not load CAIDA's prefix-to-AS snapshot: {error}; {hint}"
+            f"could not load CAIDA's prefix-to-AS snapshot: {error}; {first}, "
+            f"or delete {cache_dir / 'pfx2as'} if a cached file is damaged"
         ) from error
     as2org_path = fetch_as2org(cache_dir, offline=offline)
     snapshots = (
         *pfx2as_snapshots(table),
         Snapshot("as2org", as2org_date(as2org_path), as2org_path.name),
     )
-    return RoutingData(table=table, as2org=_read_cached_as2org(as2org_path), snapshots=snapshots)
+    return RoutingData(
+        table=table, as2org=_read_cached_as2org(as2org_path, offline=offline), snapshots=snapshots
+    )
 
 
 def pfx2as_snapshots(table: Table) -> tuple[Snapshot, ...]:

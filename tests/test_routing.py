@@ -404,16 +404,22 @@ def test_load_routing_uses_the_cache_directory(
 @pytest.mark.behaviour
 @pytest.mark.parametrize(
     ("offline", "hint"),
-    [(False, "or pass --no-asn"), (True, "run once without --offline to download it")],
+    [
+        (False, "check the connection or pass --no-asn"),
+        (True, "run once without --offline to download it"),
+    ],
 )
 def test_load_routing_reports_a_prefix_table_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offline: bool, hint: str
 ) -> None:
     with (
         _patched_from_caida(monkeypatch, tmp_path, RuntimeError("proxy said no")),
-        pytest.raises(RoutingError, match=f"prefix-to-AS snapshot: proxy said no; {hint}$"),
+        pytest.raises(
+            RoutingError, match=f"prefix-to-AS snapshot: proxy said no; {hint}, "
+        ) as caught,
     ):
         load_routing(tmp_path, offline=offline)
+    assert str(caught.value).endswith(f"delete {tmp_path / 'pfx2as'} if a cached file is damaged")
 
 
 @pytest.mark.behaviour
@@ -427,10 +433,59 @@ def test_load_routing_drops_an_unreadable_cached_snapshot(
     (directory / ".checked").touch()
     with (
         _patched_from_caida(monkeypatch, tmp_path),
-        pytest.raises(RoutingError, match="deleted it, run again to download a fresh copy"),
+        pytest.raises(RoutingError, match="deleted it, run again without --offline to download"),
     ):
         load_routing(tmp_path / "cache", offline=True)
     assert list(directory.iterdir()) == []
+
+
+@pytest.mark.behaviour
+def test_load_routing_keeps_a_cached_snapshot_it_may_not_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cached = write_as2org(tmp_path / "cache" / "as2org" / "20261001.as-org2info.jsonl.gz")
+
+    def denied(path: Path) -> dict[int, AsInfo]:
+        raise RoutingError("could not read it") from PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("hartography.routing.read_as2org", denied)
+    with (
+        _patched_from_caida(monkeypatch, tmp_path),
+        pytest.raises(RoutingError, match="check the permissions of"),
+    ):
+        load_routing(tmp_path / "cache", offline=True)
+    assert cached.exists()
+
+
+@pytest.mark.behaviour
+def test_load_routing_reports_a_damaged_snapshot_it_cannot_delete(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cached = write_as2org(tmp_path / "cache" / "as2org" / "20261001.as-org2info.jsonl.gz")
+
+    def damaged(path: Path) -> dict[int, AsInfo]:
+        raise RoutingError("could not read it")
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr("hartography.routing.read_as2org", damaged)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with (
+        _patched_from_caida(monkeypatch, tmp_path),
+        pytest.raises(RoutingError, match="could not delete it .*delete it by hand"),
+    ):
+        load_routing(tmp_path / "cache", offline=True)
+    assert cached.exists()
+
+
+@pytest.mark.behaviour
+def test_a_downloaded_snapshot_is_readable_by_other_users(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.routing._umask", lambda: 0o022)
+    path = fetch_as2org(tmp_path, opener=_server())
+    assert path.stat().st_mode & 0o777 == 0o644
 
 
 @pytest.mark.behaviour
