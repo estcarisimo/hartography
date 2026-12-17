@@ -152,7 +152,7 @@ file does.
 
 ## 📊 Example Output
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:51 UTC). `--dns 1.1.1.1`
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 15:55 UTC). `--dns 1.1.1.1`
 makes Cloudflare's resolver the container's system resolver, so `system` and `cloudflare` are the
 same resolver here:
 
@@ -162,47 +162,46 @@ $ docker run --rm --ipc=host --dns 1.1.1.1 \
     --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
     hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
-chromium 160.0.8195.19, 10 hosts, 82 requests, 0 failed, 1815488 bytes
+page status: HTTP 200
+chromium 160.0.8195.19, 9 hosts, 79 requests, 1 failed, 1688335 bytes
 
 HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER                                          PROBE
-www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777501  TLS 1.3  YE1                                             valid, 73d left
-www.googletagmanager.com       142.251.154.11   AS15169   Google LLC               2       0  382683  TLS 1.3  WR2                                             valid, 67d left
-static.botmaker.com            185.93.1.247     AS60068   Datacamp Limited         5       0  354640  TLS 1.3  YE2                                             valid, 62d left
-fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2                                             valid, 67d left
-storage.googleapis.com         34.153.2.27      AS396982  Google LLC               1       0   97083  TLS 1.3  WR2                                             valid, 67d left
-cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85152  QUIC     WE1                                             valid, 48d left
-fonts.googleapis.com           192.178.220.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2                                             valid, 67d left
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2340  TLS 1.3  Sectigo Public Server Authentication CA DV R36  valid, 191d left
-www.google-analytics.com       142.250.114.139  AS15169   Google LLC               1       0     561  TLS 1.3  WR2                                             valid, 67d left
-pagead2.googlesyndication.com  142.251.150.155  AS15169   Google LLC               2       0       0  QUIC     WR2                                             valid, 67d left
+www.argentina.gob.ar           104.26.4.183     AS13335   Cloudflare, Inc.        56       0  779742  TLS 1.3  YE1                                             valid, 72d left
+www.googletagmanager.com       142.251.153.11   AS15169   Google LLC               2       0  382683  TLS 1.3  WR2                                             valid, 66d left
+static.botmaker.com            185.93.1.251     AS60068   Datacamp Limited         5       0  354637  TLS 1.3  YE2                                             valid, 61d left
+cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85158  QUIC     WE1                                             valid, 48d left
+fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               3       0   75808  QUIC     WR2                                             valid, 66d left
+fonts.googleapis.com           173.194.208.95   AS15169   Google LLC               6       0    9746  TLS 1.3  WR2                                             valid, 66d left
+www.google-analytics.com       142.251.186.113  AS15169   Google LLC               1       0     561  TLS 1.3  WR2                                             valid, 66d left
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               1       1       0  TLS 1.3  Sectigo Public Server Authentication CA DV R36  valid, 191d left
+pagead2.googlesyndication.com  142.251.152.155  AS15169   Google LLC               2       0       0  QUIC     WR2                                             valid, 66d left
 
 ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   72.0  862653     47.5
-Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        15   18.3  498772     27.5
-Datacamp Limited           GB             AS60068 CDN77                          5    6.1  354640     19.5
-Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         3    3.7   99423      5.5
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   74.7  864900     51.2
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.7  468798     27.8
+Datacamp Limited           GB             AS60068 CDN77                          5    6.3  354637     21.0
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         1    1.3       0      0.0
 
 HOST                           DNS ZONE               NAMESERVERS                    CNAME TO                   A                   SAME ADDRESSES
 www.argentina.gob.ar           argentina.gob.ar       michelle.ns.cloudflare.com +1  -                          104.26.4.183 +2     yes
 www.googletagmanager.com       googletagmanager.com   ns1.google.com +3              -                          142.251.150.11 +7   yes
-static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  185.93.1.242        no
-fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          173.194.208.94      no
-storage.googleapis.com         googleapis.com         ns1.google.com +3              -                          34.3.0.27 +7        no
+static.botmaker.com            botmaker.com           pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  169.150.236.106     no
 cdnjs.cloudflare.com           cdnjs.cloudflare.com   dylan.ns.cloudflare.com +1     -                          104.17.24.14 +1     yes
-fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          142.250.113.95      no
+fonts.gstatic.com              gstatic.com            ns1.google.com +3              -                          142.251.116.94      no
+fonts.googleapis.com           googleapis.com         ns1.google.com +3              -                          192.179.22.95       no
+www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          172.253.156.100 +5  no
 go.botmaker.com                botmaker.com           pdns07.domaincontrol.com +1    -                          35.190.124.183      yes
-www.google-analytics.com       google-analytics.com   ns1.google.com +3              -                          172.253.135.100 +5  no
 pagead2.googlesyndication.com  googlesyndication.com  ns1.google.com +3              -                          142.251.150.155 +7  yes
 
-Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
+Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-16; CAIDA AS2Org 2026-12-01
 DNS:     system 1.1.1.1, cloudflare 1.1.1.1, google 8.8.8.8, quad9 9.9.9.9
-Probes:  own TLS handshakes with 10 servers; trust store: OpenSSL default (/usr/lib/ssl/cert.pem, /usr/lib/ssl/certs)
+Probes:  own TLS handshakes with 9 servers; trust store: OpenSSL default (/usr/lib/ssl/cert.pem, /usr/lib/ssl/certs)
 HAR:     /out/www.argentina.gob.ar.har
 Summary: /out/www.argentina.gob.ar.summary.json
 ```
 
-`static.botmaker.com` shows why DNS and hosting are kept apart: Chromium was served by
-`185.93.1.247`, an address that none of the lookups made after the page loaded returned.
+`fonts.gstatic.com` shows why DNS and hosting are kept apart: Chromium was served by
+`172.217.72.94`, an address that none of the lookups made after the page loaded returned.
 
 `QUIC` in the TLS column means that the response came over HTTP/3. See
 [the `TLS` column](docs/output.md#the-tls-column).

@@ -16,6 +16,9 @@ class FakePage:
         self.wait_error = wait_error
         self.url = "about:blank"
 
+    def on(self, event: str, handler: Any) -> None:
+        """Accept an event handler and never call it."""
+
     def goto(self, url: str, **_: Any) -> None:
         """Load ``url`` or raise the configured error."""
         if self.goto_error is not None:

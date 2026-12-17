@@ -21,6 +21,7 @@ from hartography.routing import (
 from hartography.tls import ProbeOutcome, TlsProbe, TlsReport
 
 SCHEMA_VERSION = 1
+FIRST_ERROR_STATUS = 400
 
 UNATTRIBUTED = {
     Attribution.UNKNOWN_ORGANIZATION: "unknown (AS without organization)",
@@ -54,10 +55,10 @@ def build_summary(
     Returns
     -------
     dict
-        ``schema``, tool and browser versions, the URLs, the capture time, the HAR file name,
-        the routing datasets, one record per organization, the DNS resolvers, how the TLS probes
-        were made and one record per host. Times are ISO 8601 in UTC. Without ``routing``,
-        ``dns`` or ``tls``, the fields that depend on it are ``None``.
+        ``schema``, tool and browser versions, the URLs, the page's HTTP status, the capture
+        time, the HAR file name, the routing datasets, one record per organization, the DNS
+        resolvers, how the TLS probes were made and one record per host. Times are ISO 8601 in
+        UTC. Without ``routing``, ``dns`` or ``tls``, the fields that depend on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -65,6 +66,7 @@ def build_summary(
         "browser": f"chromium {result.browser_version}",
         "url": result.url,
         "final_url": result.final_url,
+        "page_status": result.page_status,
         "captured_at": result.started_at.isoformat(),
         "har": result.har_path.name,
         "routing": routing.sources if routing else None,
@@ -168,6 +170,31 @@ def write_summary(summary: dict[str, Any], path: Path) -> None:
         Where to write it.
     """
     path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def format_page_status(status: int | None) -> str:
+    """Return the HTTP status of the page, with a warning when it is an error.
+
+    Parameters
+    ----------
+    status : int or None
+        HTTP status of the page's document, or ``None`` if Chromium reported none.
+
+    Returns
+    -------
+    str
+        One line with the status. From 400 up, a second line says that the tables describe the
+        error page. It gives no cause, because the status does not tell one.
+    """
+    if status is None:
+        return "page status: not reported by Chromium"
+    line = f"page status: HTTP {status}"
+    if status < FIRST_ERROR_STATUS:
+        return line
+    return (
+        f"{line}\nWARNING: the server returned an error page. The tables below describe that "
+        "page, not the site's normal page."
+    )
 
 
 def format_table(

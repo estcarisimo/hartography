@@ -25,6 +25,7 @@ from hartography.routing import RoutingData, default_cache_dir, load_routing
 from hartography.summary import (
     build_summary,
     format_dns,
+    format_page_status,
     format_probes,
     format_resolvers,
     format_shares,
@@ -332,6 +333,7 @@ def capture_command(
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
     typer.echo(f"{result.url} -> {result.final_url}")
+    typer.echo(format_page_status(result.page_status))
     typer.echo(
         f"chromium {result.browser_version}, {_count(len(hosts), 'host')}, "
         f"{_count(total_requests, 'request')}, {total_failed} failed, "
