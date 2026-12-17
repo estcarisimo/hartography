@@ -15,6 +15,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   `--security-opt seccomp=security/seccomp-chromium.json`; on Ubuntu 23.10 and later without
   Docker, install `security/apparmor-chromium`.
 
+### Changed
+
+- The README is shorter. Its reference detail is in `docs/`: options, AS and organization
+  attribution, DNS lookups, TLS probes, output files and the Chromium sandbox. The hint for a
+  sandbox that cannot start names `docs/chromium-sandbox.md`.
+
 ### Fixed
 
 - The container image works with any non-root `--user`. Chromium failed to start for a user ID that the

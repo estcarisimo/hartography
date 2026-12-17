@@ -12,6 +12,9 @@ uv run playwright install chromium
 uv run pre-commit install
 ```
 
+The pre-commit hooks run ruff (lint and format) on the staged files and mypy (strict) on the
+project.
+
 Requirements: Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 Checks that CI runs, in the same order:
@@ -28,8 +31,25 @@ docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 ```
 
+## Tests
+
+```bash
+# All tests, with coverage
+uv run pytest
+
+# Only the tests marked math, or behaviour
+uv run pytest -m math --no-cov
+uv run pytest -m behaviour --no-cov
+```
+
+`pytest` enforces a 90 % coverage floor and requires every test to carry exactly one of the
+markers `math` or `behaviour`. Tests never touch the Internet: captures run against a local
+HTTP and HTTPS server, DNS lookups against local DNS servers, and TLS probes against local TLS
+servers with throwaway CAs.
+
 ## Pull requests
 
+- If you cannot push to this repository, fork it and open the pull request from your fork.
 - Branch from `main` (`feat/...`, `fix/...`, `chore/...`); never push to `main` directly. The
   `protect-main` ruleset requires a pull request with green checks. Never force-push `main`;
   undo a merged change with a revert pull request.

@@ -92,6 +92,8 @@ Each host has a `tls_probes` list with one entry per port:
 `days_until_expiry` counts from the start of the capture. `san_count` is the number of subject
 alternative name entries. `accepts_tls_1_2` is `false` only if the server refused that version.
 `accepts_tls_1_3` is `false` if the server refused it or chose TLS 1.2 when offered both.
+When `outcome` is `malformed_certificate`, `validation` is OpenSSL's verdict and `certificate` is
+`null`.
 
 The top-level `tls_probes` has `source`, `trust_store`, `timeout`, `reference_time`, and `outcomes`,
 which counts how the probes ended. With `--no-tls-probe`, both `tls_probes` fields are `null`.
