@@ -24,17 +24,18 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    page and always has a row for what is unknown. `Top three's bytes` is the share of the three
    organizations with the most bytes. Organizations that originate the same prefix share one row,
    which counts as one.
-3. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another
+3. **Hosts by protocol**: how many hosts use each one. `QUIC (HTTP/3)` is explained under
+   [the `TLS` column](output.md#the-tls-column).
+4. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another
    provider than their address does.
-4. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
+5. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
    of [Hartography's own TLS check](tls.md).
-5. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. They can give
+6. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. They can give
    different addresses because a CDN answers each one differently, or because one blocks the name.
    The report does not say which cause applies. Names come from any of the resolvers. If they
    disagree about the zone of a host, the most specific one counts.
-6. **Protocols and certificates**: how many hosts use each protocol, how many certificates are valid,
-   which one expires first and what is wrong with the others. `QUIC` is explained under
-   [the `TLS` column](output.md#the-tls-column).
+7. **TLS certificates**: how many are valid, which one expires first and what is wrong with the
+   others.
 
 If the server answered with an [HTTP error](options.md#when-the-page-is-an-error), the report opens with
 a warning that it describes the error page and not the site. If Chromium reported no status, it says
