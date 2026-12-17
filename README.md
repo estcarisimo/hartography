@@ -405,38 +405,57 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:31 UTC):
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:42 UTC):
 
 ```console
 $ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
     --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
     hartography capture www.argentina.gob.ar
 https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
-chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1814974 bytes
+chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1815012 bytes
 
 HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER
-www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777516  TLS 1.3  YE1
-www.googletagmanager.com       142.251.157.11   AS15169   Google LLC               2       0  382706  TLS 1.3  WR2
-static.botmaker.com            143.244.60.197   AS60068   Datacamp Limited         5       0  354645  TLS 1.3  YE2
-fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2
-storage.googleapis.com         142.250.114.207  AS15169   Google LLC               1       0   97083  TLS 1.3  WR2
-cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85141  QUIC     WE1
-fonts.googleapis.com           142.250.115.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2
-go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2335  TLS 1.3  Sectigo Public Server Authentication CA DV R36
-www.google.com                 142.251.151.119  AS15169   Google LLC               1       0      20  QUIC     WR2
+www.argentina.gob.ar           104.26.5.183     AS13335   Cloudflare, Inc.        56       0  777470  TLS 1.3  YE1
+www.googletagmanager.com       142.251.157.11   AS15169   Google LLC               2       0  382730  TLS 1.3  WR2
+static.botmaker.com            169.150.236.106  AS60068   Datacamp Limited         5       0  354726  TLS 1.3  YE2
+fonts.gstatic.com              192.179.22.94    AS15169   Google LLC               4       0  105805  QUIC     WR2
+storage.googleapis.com         104.154.125.27   AS396982  Google LLC               1       0   97077  TLS 1.3  WR2
+cdnjs.cloudflare.com           104.17.24.14     AS13335   Cloudflare, Inc.         3       0   85145  QUIC     WE1
+fonts.googleapis.com           142.250.113.95   AS15169   Google LLC               6       0    9700  TLS 1.3  WR2
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2339  TLS 1.3  Sectigo Public Server Authentication CA DV R36
+www.google.com                 142.251.156.119  AS15169   Google LLC               1       0      20  QUIC     WR2
 pagead2.googlesyndication.com  -                -         -                        0       4       0  -        -
 www.google-analytics.com       -                -         -                        0       1       0  -        -
 
 ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
-Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  862657     47.5
-Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.5  595337     32.8
-Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354645     19.5
-Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.5    2335      0.1
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  862615     47.5
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        13   16.2  498255     27.5
+Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354726     19.5
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         3    3.8   99416      5.5
+
+HOST                           DNS ZONE              NAMESERVERS                    CNAME TO                   A                   SAME ADDRESSES
+www.argentina.gob.ar           argentina.gob.ar      michelle.ns.cloudflare.com +1  -                          104.26.4.183 +2     yes
+www.googletagmanager.com       googletagmanager.com  ns1.google.com +3              -                          142.251.150.11 +7   yes
+static.botmaker.com            botmaker.com          pdns07.domaincontrol.com +1    botmaker-static.b-cdn.net  169.150.236.106     no
+fonts.gstatic.com              gstatic.com           ns1.google.com +3              -                          192.179.22.94       no
+storage.googleapis.com         googleapis.com        ns1.google.com +3              -                          34.3.0.27 +7        no
+cdnjs.cloudflare.com           cdnjs.cloudflare.com  dylan.ns.cloudflare.com +1     -                          104.17.24.14 +1     yes
+fonts.googleapis.com           googleapis.com        ns1.google.com +3              -                          142.250.113.95      no
+go.botmaker.com                botmaker.com          pdns07.domaincontrol.com +1    -                          35.190.124.183      yes
+www.google.com                 google.com            ns1.google.com +3              -                          142.251.150.119 +7  yes
+pagead2.googlesyndication.com  com                   a.gtld-servers.net +12         -                          0.0.0.0             no
+www.google-analytics.com       com                   a.gtld-servers.net +12         -                          0.0.0.0             no
 
 Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
+DNS:     system 172.17.0.1, cloudflare 1.1.1.1, google 8.8.8.8, quad9 9.9.9.9
 HAR:     /out/www.argentina.gob.ar.har
 Summary: /out/www.argentina.gob.ar.summary.json
 ```
+
+The system's resolver in this run filters advertising names: it answered `0.0.0.0` for the last two
+hosts, so Chromium could not load them, while the public resolvers returned Google's addresses.
+`storage.googleapis.com` shows why DNS and hosting are kept apart: Chromium was served by
+`104.154.125.27`, and the lookup made later returned other addresses.
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.
