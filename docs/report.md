@@ -28,10 +28,13 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    provider than their address does.
 4. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
    of [Hartography's own TLS check](tls.md).
-5. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. Names come from any
-   of the resolvers. If they disagree about the zone of a host, the most specific one counts.
-6. **Hosts by protocol** and **certificates**: how many are valid, which one expires first and what is
-   wrong with the others. `QUIC (HTTP/3)` is explained under [the `TLS` column](output.md#the-tls-column).
+5. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. They can give
+   different addresses because a CDN answers each one differently, or because one blocks the name.
+   The report does not say which cause applies. Names come from any of the resolvers. If they
+   disagree about the zone of a host, the most specific one counts.
+6. **Protocols and certificates**: how many hosts use each protocol, how many certificates are valid,
+   which one expires first and what is wrong with the others. `QUIC` is explained under
+   [the `TLS` column](output.md#the-tls-column).
 
 If the server answered with an [HTTP error](options.md#when-the-page-is-an-error), the report opens with
 a warning that it describes the error page and not the site. If Chromium reported no status, it says

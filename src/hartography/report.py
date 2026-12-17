@@ -1151,7 +1151,8 @@ def _protocols(hosts: list[dict[str, Any]]) -> tuple[ProtocolRow, ...]:
     """
     counts = Counter(_protocol(host) for host in hosts)
     return tuple(
-        ProtocolRow(name, number, number / len(hosts)) for name, number in counts.most_common()
+        ProtocolRow("QUIC (HTTP/3)" if name == "QUIC" else name, number, number / len(hosts))
+        for name, number in counts.most_common()
     )
 
 
@@ -1169,8 +1170,8 @@ def _protocol(host: dict[str, Any]) -> str:
         The protocol that Chromium reported, or why there is none.
     """
     if host["tls"]:
-        protocol: str = host["tls"]["protocol"]
-        return "QUIC (HTTP/3)" if protocol == "QUIC" else protocol
+        name: str = host["tls"]["protocol"]
+        return name
     return "no TLS reported" if host["requests"] else "no response"
 
 

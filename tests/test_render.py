@@ -7,7 +7,15 @@ from typing import Any
 import pytest
 from fakes import fake_playwright
 from playwright.sync_api import Browser, Error, sync_playwright
-from report_data import GIVEN_ADDRESS, ORDINARY, SYSTEM_ADDRESS, Server, make_summary, many_servers
+from report_data import (
+    GIVEN_ADDRESS,
+    ORDINARY,
+    SYSTEM_ADDRESS,
+    TYPICAL,
+    Server,
+    make_summary,
+    many_servers,
+)
 
 from hartography.browser import launch_chromium
 from hartography.render import print_pdf, render_html, short, visible
@@ -239,6 +247,7 @@ def test_no_width_needs_sideways_scrolling(
     ("options", "pages"),
     [
         ({}, 1),
+        ({"servers": TYPICAL}, 1),
         ({"page_status": 403}, 1),
         ({"routing": False, "dns": False, "tls": False}, 1),
         ({"servers": many_servers()}, 2),
@@ -279,3 +288,25 @@ def test_a_value_of_the_wrong_type_is_reported(tmp_path: Path) -> None:
     summary["organizations"][2]["request_share"] = "x"
     with pytest.raises(ReportError, match="has a malformed value: ValueError"):
         render_html(build_report(summary, SOURCE))
+
+
+@pytest.mark.behaviour
+def test_different_addresses_are_not_blamed_on_cdns_alone(tmp_path: Path) -> None:
+    text = " ".join(_Page(_html(tmp_path)).text.split())
+    assert (
+        "The resolvers gave different addresses for cdn.example.test. A CDN can answer each "
+        "resolver differently, and a resolver can block a name."
+    ) in text
+
+
+@pytest.mark.behaviour
+def test_the_typical_capture_keeps_its_shape(tmp_path: Path) -> None:
+    report = build_report(make_summary(tmp_path, TYPICAL), SOURCE)
+    assert report.organizations is not None
+    assert report.conflicts is not None
+    assert report.dns is not None
+    assert len(report.hosts.items) == 10
+    assert len([row for row in report.organizations if row.identified]) == 4
+    assert len(report.conflicts.items) == 1
+    assert len(report.dns.zones.items) + report.dns.zones.omitted == 9
+    assert len(report.dns.differing.items) + report.dns.differing.omitted == 5

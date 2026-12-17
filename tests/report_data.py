@@ -62,6 +62,9 @@ NETWORKS: tuple[tuple[str, int, int, str | None, str], ...] = (
 MORE_NETWORKS = tuple(
     (f"2001:db8:{index:x}::", 48, 65536 + index, f"Example Network {index}", "US")
     for index in range(16)
+) + (
+    ("2001:db8:20::", 48, 64502, "Example Web LLC", "US"),
+    ("2001:db8:21::", 48, 64503, "Example Web LLC", "US"),
 )
 
 
@@ -116,6 +119,98 @@ ORDINARY = (
         days=-3,
     ),
     Server("pixel.medidor.test", None, (43,), failed=2, zone="medidor.test", nameservers=()),
+)
+
+
+TYPICAL = (
+    Server(
+        "www.libraries.example.test",
+        "192.0.2.10",
+        (640_000, *(700,) * 49),
+        zone="libraries.example.test",
+        nameservers=("primary1.ns.excdn.test", "other.ns.excdn.test"),
+        days=77,
+    ),
+    Server(
+        "www.examplelabels.test",
+        "2001:db8:20::10",
+        (291_000, 900),
+        zone="examplelabels.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+    ),
+    Server(
+        "images.talkbox99.test",
+        "198.51.100.140",
+        (410_000, *(1_500,) * 3),
+        headers={"server": "ExCloud storage", "x-excdn": "hit"},
+        cname="talkbox99-files.excdn.test",
+        zone="talkbox99.test",
+        nameservers=("names1.exampleshost.test", "names2.exampleshost.test"),
+        differs=True,
+    ),
+    Server(
+        "media.webletters.test",
+        "2001:db8:20::11",
+        (52_000, 31_000, 700),
+        failed=1,
+        protocol="QUIC",
+        zone="webletters.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+        differs=True,
+    ),
+    Server(
+        "files.examplecdn.test",
+        "192.0.2.11",
+        (66_000, 4_000, 2_500),
+        protocol="QUIC",
+        zone="files.examplecdn.test",
+        nameservers=("first.ns.excdn.test", "next.ns.excdn.test"),
+        days=44,
+    ),
+    Server(
+        "style.exampleforms.test",
+        "2001:db8:20::12",
+        (1_900,) * 5,
+        zone="exampleforms.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+        differs=True,
+    ),
+    Server(
+        "go.talkbox99.test",
+        "2001:db8:21::10",
+        (1_500, 1_250),
+        issuer="Example Certificates for Ordinary Websites G12",
+        zone="talkbox99.test",
+        nameservers=("names1.exampleshost.test", "names2.exampleshost.test"),
+        days=205,
+    ),
+    Server(
+        "www.examplecount.test",
+        "2001:db8:20::13",
+        (730,),
+        cname="www-one.examplecount.test",
+        zone="examplecount.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+        differs=True,
+    ),
+    Server(
+        "banners.examplebanners.test",
+        "2001:db8:20::14",
+        (0, 0),
+        protocol="QUIC",
+        zone="examplebanners.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+    ),
+    Server(
+        "archive.webobjects.test",
+        None,
+        (),
+        failed=1,
+        protocol=None,
+        zone="webobjects.test",
+        nameservers=tuple(f"ns{index}.example-web.test" for index in range(1, 5)),
+        differs=True,
+    ),
 )
 
 

@@ -22,6 +22,22 @@
 {% macro more(shown, noun) %}
 {% if shown.omitted %}<p class="note">{{ shown.omitted | count('more ' ~ noun) }} in <code>{{ report.source | short(80) }}</code>.</p>{% endif %}
 {% endmacro %}
+{% macro protocols() %}
+<section>
+<h2>Hosts by protocol</h2>
+<table class="shares">
+<thead><tr><th scope="col">In the first HTTPS response</th><th scope="col" colspan="2" class="number">Hosts</th></tr></thead>
+<tbody>
+{% for row in report.protocols %}
+<tr><th scope="row">{{ row.name | short(40) }}</th><td class="plot">{{ bar(row.share) }}</td><td class="number">{{ '{:,}'.format(row.hosts) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</section>
+{% endmacro %}
+{% macro cell(text, label, limit, wide=false) %}
+<td data-label="{{ label }}" class="{{ 'wide' if wide }}{{ ' whole' if text | length <= 24 }}">{{ text | short(limit) }}</td>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -79,7 +95,7 @@ thead th { border-top: 0; color: var(--soft); font-size: .88rem; }
 tbody th { font-weight: 600; min-width: 8rem; }
 tr { break-inside: avoid; }
 .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.plot { width: 20%; }
+.plot { width: 15%; }
 .shares .number { width: 4rem; }
 .stack .number + :not(.number) { padding-left: .6rem; }
 .bar { display: block; width: 100%; height: .55rem; margin-top: .38rem; }
@@ -104,8 +120,8 @@ footer { margin-top: 1.3rem; padding-top: .6rem; border-top: 1px solid var(--lin
   html { font-size: 8pt; }
   body { padding: 0; max-width: none; line-height: 1.3; font-family: "Liberation Sans", Arial, sans-serif; }
   .answer { margin: .7rem 0; }
-  section, footer { margin-top: .9rem; }
-  th, td { padding-block: .14rem; }
+  section, footer { margin-top: .75rem; }
+  th, td { padding-block: .11rem; }
   .facts { padding: .4rem 0; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .bar { margin-top: .3rem; }
 }
@@ -145,16 +161,22 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 {% endfor %}
 </dl>
 {% if report.organizations is none %}
+<div class="pair">
 <section>
 <h2>Organizations, providers and control</h2>
 <p>Not looked up. The capture ran with <code>--no-routing</code>.</p>
 </section>
+{{ protocols() }}
+</div>
 {% else %}
 <div class="pair">
+<div>
 <section>
 <h2>Organizations</h2>
 {{ share_table(report.organizations, 'Organization, AS and country of registration') }}
 </section>
+{{ protocols() }}
+</div>
 <div>
 <section>
 <h2>CDNs and clouds</h2>
@@ -191,14 +213,14 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 <tr>
 {{ host_cell(row.name) }}
 {% if report.organizations is not none %}
-<td class="wide" data-label="Organization">{{ (row.organization or '-') | short(60) }}</td>
+{{ cell(row.organization or '-', 'Organization', 60, wide=true) }}
 {% endif %}
 <td class="number" data-label="Received">{{ row.transfer_bytes | size }}</td>
 <td class="number" data-label="Requests">{{ '{:,}'.format(row.requests) }}{% if row.failed %} <small>+{{ '{:,}'.format(row.failed) }} failed</small>{% endif %}</td>
-<td data-label="Protocol">{{ row.protocol | short(24) }}</td>
-<td data-label="Issuer">{{ (row.issuer or '-') | short(34) }}</td>
+{{ cell(row.protocol, 'Protocol', 24) }}
+{{ cell(row.issuer or '-', 'Issuer', 28) }}
 {% if report.tls is not none %}
-<td class="wide" data-label="Own TLS check">{{ (row.check or '-') | short(60) }}</td>
+{{ cell(row.check or '-', 'Own TLS check', 60, wide=true) }}
 {% endif %}
 </tr>
 {% endfor %}
@@ -250,7 +272,7 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 {% endif %}
 <p>
 {% if report.dns.differing.items %}
-The resolvers gave different addresses for {% for host in report.dns.differing.items %}{{ host | short(50) }}{{ ', ' if not loop.last }}{% endfor %}{% if report.dns.differing.omitted %} and {{ report.dns.differing.omitted | count('more host') }}{% endif %}. CDNs often do that.
+The resolvers gave different addresses for {% for host in report.dns.differing.items %}{{ host | short(50) }}{{ ', ' if not loop.last }}{% endfor %}{% if report.dns.differing.omitted %} and {{ report.dns.differing.omitted | count('more host') }}{% endif %}. A CDN can answer each resolver differently, and a resolver can block a name.
 {% elif report.dns.compared %}
 The resolvers gave the same addresses for {{ report.dns.compared | count('host') }}.
 {% else %}
@@ -263,19 +285,6 @@ Resolvers were not compared, because fewer than two answered.
 </section>
 </div>
 {% endif %}
-<div class="pair">
-<section>
-<h2>Hosts by protocol</h2>
-<table class="shares">
-<thead><tr><th scope="col">Protocol</th><th scope="col" colspan="2" class="number">Hosts</th></tr></thead>
-<tbody>
-{% for row in report.protocols %}
-<tr><th scope="row">{{ row.name | short(40) }}</th><td class="plot">{{ bar(row.share) }}</td><td class="number">{{ '{:,}'.format(row.hosts) }}</td></tr>
-{% endfor %}
-</tbody>
-</table>
-<p class="note">From the first HTTPS response of each host.</p>
-</section>
 <section>
 <h2>TLS certificates</h2>
 {% if report.tls is none %}
@@ -294,7 +303,6 @@ Resolvers were not compared, because fewer than two answered.
 {% endif %}
 {% endif %}
 </section>
-</div>
 <section>
 <h2>Limits</h2>
 <ul class="meta">
