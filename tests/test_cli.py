@@ -396,4 +396,4 @@ def test_capture_rejects_routing_options_with_no_routing(tmp_path: Path, extra: 
         app, ["capture", "www.example.test", "-o", str(tmp_path), "--no-routing", *extra]
     )
     assert result.exit_code == 2
-    assert "--no-routing excludes" in result.stderr
+    assert "--no-routing excludes" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)

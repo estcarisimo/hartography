@@ -125,6 +125,21 @@ def test_load_takes_the_newest_release_on_or_before_a_day(caida: Path, tmp_path:
 
 
 @pytest.mark.behaviour
+@pytest.mark.parametrize(("day", "warned"), [(date(2027, 3, 31), False), (date(2027, 4, 1), True)])
+def test_load_warns_about_a_release_much_older_than_the_day(
+    caida: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    day: date,
+    warned: bool,
+) -> None:
+    monkeypatch.setattr(logging.getLogger("hartography"), "propagate", True)
+    assert load_as_organizations(tmp_path / "cache", day=day).release == date(2026, 12, 1)
+    assert ("is from 2026-12-01, 121 days earlier" in caplog.text) is warned
+
+
+@pytest.mark.behaviour
 def test_an_outage_uses_the_cached_release_and_says_so(
     caida: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

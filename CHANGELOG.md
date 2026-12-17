@@ -31,9 +31,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   summary JSON gains `routing` (the snapshots used), `organizations` and, per host, `addresses`.
   The data is downloaded once, before the page is loaded. If CAIDA cannot be reached, the newest
   cached data is used, with a warning and `update_check: failed` in the summary; with no cached
-  data the command stops. Options
-  `--no-routing`, `--routing-date`, `--routing-offline` and `--cache-dir` (also
-  `HARTOGRAPHY_CACHE_DIR`).
+  data the command stops. Options `--no-routing`, `--routing-date`, `--routing-offline` and
+  `--cache-dir` (also `HARTOGRAPHY_CACHE_DIR`).
 - The container image keeps routing data in `/cache`, writable by any user.
 - README rewritten in the house style: installation with uv or pip, an options table, output
   files, development sections, a project documentation table, a BibTeX citation and related

@@ -151,7 +151,7 @@ No name is resolved again.
 Requests and bytes are attributed **per request, by the address that answered it**. A host served
 from several ASes is split among them and has no "main" organization; the host table shows the
 first one and how many more there are (`+1`). Every request that got a response counts in exactly
-one row of the organization table, so the shares add up to 100 %:
+one row of the organization table, so the shares add up to 100 % (before rounding):
 
 | `attribution` in the summary | When | Row in the table |
 | --- | --- | --- |
@@ -184,6 +184,10 @@ cache. After six hours the lists of available snapshots are checked again:
 Some AS2Org releases lack a whole registry: those of July and August 2026 have no organization for
 any LACNIC AS number. Hartography warns when a release has none for at least half of a registry's
 AS numbers and records it under `incomplete_registries`.
+
+CAIDA has published AS2Org in the format Hartography reads every month since September 2024, and less
+often before, with no release between January 2016 and July 2020. With `--routing-date`, Hartography
+warns when the newest release on or before that day is more than 120 days older than the day.
 
 ### Output Files
 

@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from http.client import HTTPException
 from pathlib import Path
@@ -24,6 +24,7 @@ AS2ORG_URL = "https://publicdata.caida.org/datasets/as-organizations/"
 INDEX_MAX_AGE_SECONDS = 6 * 3600
 DOWNLOAD_TIMEOUT_SECONDS = 60.0
 INCOMPLETE_REGISTRY_SHARE = 0.5
+OLD_RELEASE = timedelta(days=120)
 
 _RELEASE_LINK = re.compile(r'href="(\d{8})\.as-org2info\.jsonl\.gz"')
 _RELEASE_FILE = re.compile(r"(\d{8})\.as-org2info\.jsonl\.gz")
@@ -110,7 +111,8 @@ def load_as_organizations(
     The list of releases is reused for six hours, or for as long as it is needed when it already
     has a release on or after ``day``. A release is downloaded once and then read from the cache;
     a cached release that cannot be read is downloaded again. When CAIDA cannot be reached, the
-    newest cached release is used, with a warning and ``UpdateCheck.FAILED``.
+    newest cached release is used, with a warning and ``UpdateCheck.FAILED``. A published release
+    more than 120 days older than ``day`` is used with a warning: CAIDA has gaps of several years.
 
     Parameters
     ----------
@@ -181,6 +183,14 @@ def _load_published(cache_dir: Path, day: date | None) -> AsOrganizations:
     if not candidates:
         raise RoutingDataError(f"AS2Org has no release on or before {day}")
     release = max(candidates)
+    if day is not None and day - release > OLD_RELEASE:
+        logger.warning(
+            "the newest AS2Org release on or before %s is from %s, %d days earlier; organizations "
+            "may have changed in between",
+            day,
+            release,
+            (day - release).days,
+        )
     path = cache_dir / _file_name(release)
     if path.exists():
         try:
