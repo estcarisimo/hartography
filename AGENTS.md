@@ -49,5 +49,7 @@ docker build -t hartography . && docker run --rm --ipc=host hartography doctor
 - Tests do not reach the Internet. Pages under test are served locally.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.
 - Every documented command is run before it is written down; example output is a real capture.
+- No unmeasured claims: publish a performance or accuracy figure only with the script, data,
+  parameters, hardware and commit that produced it.
 - Never push to `main`; feature branch and PR; review per `.github/REVIEW.md`; squash merge.
 - Workflows: actions pinned to SHAs, `permissions: contents: read`, `uv sync --locked`.

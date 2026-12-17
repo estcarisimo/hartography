@@ -12,14 +12,13 @@ Only `main`. There are no releases yet and no maintained older branches.
 
 ## Reporting a vulnerability
 
-The repository is private, so GitHub's private vulnerability reporting is not available yet.
-Contact the maintainer listed in `.github/CODEOWNERS` through GitHub with the subject
-`[hartography security]`. Include what is affected, how to reproduce it, the impact, and whether
-it is already public. You will get an acknowledgment within 7 days and an assessment within 14.
-Please allow up to 90 days before public disclosure.
+Please do not open a public issue. Use GitHub's private vulnerability reporting:
+[Report a vulnerability](https://github.com/estcarisimo/hartography/security/advisories/new).
+Only you and the maintainer can read the report.
 
-When the repository becomes public, private vulnerability reporting will be enabled and this
-section will link to it.
+Include what is affected, how to reproduce it, the impact, and whether it is already public. You
+will get an acknowledgment within 7 days and an assessment within 14. Please allow up to 90 days
+before public disclosure.
 
 ## What the tool does today
 
@@ -36,14 +35,11 @@ section will link to it.
 - `uv.lock` committed and enforced (`--locked`); `pip-audit` on the exported lockfile in CI;
   Dependabot for uv, Docker and GitHub Actions; actions pinned to commit SHAs;
   `permissions: contents: read` by default.
-- CodeQL code scanning for Python (`.github/workflows/codeql.yml`) on pull requests and pushes
-  to `main`. Code scanning on a private repository needs GitHub Code Security, so the job
-  checks the repository's visibility and is skipped while it is private. A weekly scheduled run
-  is added when the repository goes public, since a scheduled event does not report the
-  visibility.
-- To turn on in the repository settings (an owner's step): Dependabot alerts and security
-  updates, secret scanning with push protection, and, when the repository is public, private
-  vulnerability reporting.
+- CodeQL code scanning for Python (`.github/workflows/codeql.yml`) on pull requests, on pushes
+  to `main` and once a week.
+- Repository settings, checked with the GitHub API on 2026-12-17 (UTC): Dependabot alerts and
+  security updates, secret scanning with push protection, and private vulnerability reporting
+  are enabled.
 - Container: official Playwright base image pinned by tag and digest, non-root user.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.
