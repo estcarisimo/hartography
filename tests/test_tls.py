@@ -10,7 +10,7 @@ import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.x509.oid import ExtensionOID, NameOID
-from sites import Identity, LocalServer, issue, serve_connections, serve_tls
+from sites import Identity, LocalServer, issue, serve_connections, serve_tls, server_context
 
 from hartography.tls import (
     ProbeOutcome,
@@ -219,8 +219,7 @@ def test_server_that_refuses_both_versions(ca_file: Path) -> None:
 def test_dropped_tls_1_2_handshake_is_inconclusive(
     ca: Identity, ca_file: Path, tmp_path: Path
 ) -> None:
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(leaf(ca).write(tmp_path / "leaf.pem"))
+    context = server_context(leaf(ca).write(tmp_path / "leaf.pem"))
 
     def only_first(connection: socket.socket, server: LocalServer) -> None:
         connection.settimeout(5)
@@ -327,6 +326,7 @@ def test_san_count_matches_openssl(count: int, ca: Identity, ca_file: Path, tmp_
     san = x509.SubjectAlternativeName(names) if names else None
     identity = leaf(ca, san=san)
     trusting = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    trusting.minimum_version = ssl.TLSVersion.TLSv1_2
     trusting.load_verify_locations(cafile=ca_file)
     trusting.check_hostname = False
     with serve_tls(identity.write(tmp_path / "leaf.pem")) as server:

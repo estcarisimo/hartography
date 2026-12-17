@@ -160,6 +160,14 @@ def _serve_http(handler: Callable[..., SimpleHTTPRequestHandler]) -> Iterator[st
         thread.join()
 
 
+def server_context(chain: Path, key: Path | None = None) -> ssl.SSLContext:
+    """Return a server context for a certificate that accepts TLS 1.2 and later."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(chain, key)
+    return context
+
+
 @contextmanager
 def serve(
     root: Path, *, tls: bool, handler_class: type[QuietHandler] = QuietHandler
@@ -173,8 +181,7 @@ def serve(
         certificates = root.parent / f"{root.name}-certs"
         certificates.mkdir()
         chain, key = write_certificates(certificates)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(chain, key)
+        context = server_context(chain, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         scheme = "https"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -279,8 +286,7 @@ def serve_tls(
     maximum: ssl.TLSVersion = ssl.TLSVersion.TLSv1_3,
 ) -> Iterator[LocalServer]:
     """Complete TLS handshakes on 127.0.0.1 with the given certificate and versions."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(identity_file)
+    context = server_context(identity_file)
     context.minimum_version = minimum
     context.maximum_version = maximum
 
