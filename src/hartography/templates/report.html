@@ -1,0 +1,315 @@
+{% macro share_table(rows, first) %}
+<table class="shares">
+<thead><tr><th scope="col">{{ first }}</th><th scope="col" colspan="2" class="number">Bytes</th><th scope="col" class="number">Requests</th></tr></thead>
+<tbody>
+{% for row in rows %}
+<tr{% if not row.identified %} class="muted"{% endif %}>
+<th scope="row">{{ row.name | short(60) }}{% if row.detail %} <small>{{ row.detail | short(120) }}</small>{% endif %}</th>
+<td class="plot">{{ bar(row.byte_share) }}</td>
+<td class="number">{{ row.byte_share | percent }}</td>
+<td class="number">{{ row.request_share | percent }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endmacro %}
+{% macro host_cell(name) %}
+<th scope="row"{% if name | length <= 32 %} class="whole"{% endif %}>{{ name | short(50) }}</th>
+{%- endmacro %}
+{% macro bar(share) %}
+<svg class="bar" aria-hidden="true" focusable="false"><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{ '%.2f' | format(100 * (share or 0)) }}%" height="100%"/></svg>
+{%- endmacro %}
+{% macro more(shown, noun) %}
+{% if shown.omitted %}<p class="note">{{ shown.omitted | count('more ' ~ noun) }} in <code>{{ report.source | short(80) }}</code>.</p>{% endif %}
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Hartography report: {{ report.site | short(80) }}</title>
+<style>
+:root {
+  --page: #ffffff; --ink: #191919; --soft: #5c5c5c; --line: #d9d9d9;
+  --fill: #257de0; --track: #e3ecf6; --rest: #8f8f8f;
+  --alarm: #c22d2e; --alarm-page: #fdecec; --caution: #a36a00; --caution-page: #fff6e0;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --page: #191919; --ink: #efefef; --soft: #a8a8a8; --line: #3a3a3a;
+    --fill: #338ced; --track: #26323f; --rest: #8f8f8f;
+    --alarm: #f07575; --alarm-page: #3a1c1c; --caution: #fbb315; --caution-page: #33290f;
+  }
+}
+* { box-sizing: border-box; }
+html { font-size: 15px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0 auto; padding: 1.5rem 1rem 2.5rem; max-width: 62rem;
+  background: var(--page); color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+h1, h2, p, dl, dd, ul, table { margin: 0; }
+h1 { font-size: 1.7rem; line-height: 1.2; }
+h2 { font-size: 1rem; margin-bottom: .35rem; }
+small, .note, .meta, footer { color: var(--soft); font-size: .88rem; }
+small { font-weight: 400; }
+code { font-family: ui-monospace, "Liberation Mono", Menlo, monospace; font-size: .95em; }
+.kicker { color: var(--soft); font-size: .88rem; font-weight: 600; }
+.notice { border: 2px solid var(--caution); background: var(--caution-page); border-radius: 6px; padding: .6rem .9rem; margin-bottom: 1rem; }
+.notice.alarm { border-width: 4px; border-color: var(--alarm); background: var(--alarm-page); }
+.notice strong { display: block; font-size: 1.15rem; }
+.notice.alarm strong { font-size: 1.6rem; line-height: 1.2; color: var(--alarm); }
+.answer { margin: 1.1rem 0; font-size: 1.5rem; line-height: 1.3; }
+.answer small { display: block; font-size: 1rem; margin-top: .2rem; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr)); gap: .6rem 1rem; padding: .6rem 0; border-block: 1px solid var(--line); }
+.facts div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.facts dt { color: var(--soft); font-size: .88rem; }
+.facts dd { font-size: 1.2rem; font-weight: 600; }
+section { margin-top: 1.3rem; break-inside: avoid; }
+section > * + p, section > * + ul { margin-top: .35rem; }
+ul { padding-left: 1.1rem; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .22rem .5rem .22rem 0; text-align: left; vertical-align: top; font-weight: 400; border-top: 1px solid var(--line); }
+th:last-child, td:last-child { padding-right: 0; }
+thead th { border-top: 0; color: var(--soft); font-size: .88rem; }
+tbody th { font-weight: 600; min-width: 8rem; }
+tr { break-inside: avoid; }
+.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.plot { width: 20%; }
+.shares .number { width: 4rem; }
+.stack .number + :not(.number) { padding-left: .6rem; }
+.bar { display: block; width: 100%; height: .55rem; margin-top: .38rem; }
+.track { fill: var(--track); }
+.fill { fill: var(--fill); }
+.muted .fill { fill: var(--rest); }
+footer { margin-top: 1.3rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+@media screen and (max-width: 719px) {
+  .stack thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .stack tr { display: grid; grid-template-columns: 1fr 1fr; gap: .1rem 1rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+  .stack th, .stack td { border: 0; padding: 0; text-align: left; white-space: normal; }
+  .stack .number + :not(.number) { padding-left: 0; }
+  .stack tbody th, .stack .wide { grid-column: 1 / -1; }
+  .stack td::before { content: attr(data-label) " "; color: var(--soft); font-size: .88rem; }
+}
+@media (min-width: 720px), print {
+  .whole { white-space: nowrap; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.6rem; align-items: start; }
+}
+@page { size: A4; margin: 9mm 11mm; }
+@media print {
+  html { font-size: 8pt; }
+  body { padding: 0; max-width: none; line-height: 1.3; }
+  .answer { margin: .7rem 0; }
+  section, footer { margin-top: .9rem; }
+  th, td { padding-block: .14rem; }
+  .facts { padding: .4rem 0; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+  .bar { margin-top: .3rem; }
+}
+</style>
+</head>
+<body>
+{% if report.error_page %}
+<div class="notice alarm" role="alert">
+<strong>Warning: this is an error page, not the site</strong>
+The server answered HTTP {{ report.page_status }}. Everything below describes that error page, so it does not say where the site is hosted.
+</div>
+{% elif report.page_status is none %}
+<div class="notice">
+<strong>Page status unknown</strong>
+Chromium reported no HTTP status for the page. It may be an error page instead of the site.
+</div>
+{% endif %}
+<header>
+<p class="kicker">Hartography report</p>
+<h1>{{ report.site | short(80) }}</h1>
+<p>{{ report.url | short(120) }}{% if report.final_url != report.url %} → {{ report.final_url | short(120) }}{% endif %}{% if report.url_shortened %} <small>(query string and fragment left out)</small>{% endif %}</p>
+<p class="meta">
+Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
+· {% if report.page_status is none %}page status unknown{% else %}HTTP {{ report.page_status }}{% endif %}
+
+· {{ report.browser | short(40) }} · hartography {{ report.captured_with | short(40) }}
+· DNS resolvers: {{ 'none, off' if report.resolvers is none else report.resolvers | join(', ') }}
+· Data: {{ 'none, off' if report.snapshots is none else report.snapshots | join('; ') }}{% if report.stale_check %} (CAIDA could not be asked for newer data){% endif %}
+
+</p>
+</header>
+<main>
+<p class="answer">{% if report.headline.subject %}<strong>{{ report.headline.subject | short(80) }}</strong> {% endif %}{{ report.headline.text }}{% if report.headline.detail %} <small>{{ report.headline.detail | short(240) }}</small>{% endif %}</p>
+<dl class="facts">
+{% for fact in report.facts %}
+<div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
+{% endfor %}
+</dl>
+{% if report.organizations is none %}
+<section>
+<h2>Organizations, providers and control</h2>
+<p>Not looked up. The capture ran with <code>--no-routing</code>.</p>
+</section>
+{% else %}
+<div class="pair">
+<section>
+<h2>Organizations</h2>
+{{ share_table(report.organizations, 'Organization, AS and country of registration') }}
+</section>
+<div>
+<section>
+<h2>CDNs and clouds</h2>
+{{ share_table(report.providers, 'Provider') }}
+</section>
+<section>
+<h2>Who controls the networks</h2>
+{{ share_table(report.control, 'Control') }}
+<p class="note">{{ report.control_meanings }} Site country: {{ report.site_country | short(120) }}.</p>
+</section>
+</div>
+</div>
+{% endif %}
+{% if report.conflicts is not none and report.conflicts.items %}
+<section>
+<h2>Conflicting provider evidence</h2>
+<table class="stack">
+<thead><tr><th scope="col">Host</th><th scope="col">Address belongs to</th><th scope="col">Also suggested</th><th scope="col" class="number">Requests</th></tr></thead>
+<tbody>
+{% for row in report.conflicts.items %}
+<tr>{{ host_cell(row.host) }}<td class="wide" data-label="Address belongs to">{{ row.address | short(60) }}</td><td class="wide" data-label="Also suggested">{{ row.suggested | short(120) }}</td><td class="number" data-label="Requests">{{ '{:,}'.format(row.requests) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{{ more(report.conflicts, 'conflict') }}
+</section>
+{% endif %}
+<section>
+<h2>Main hosts</h2>
+<table class="stack">
+<thead><tr><th scope="col">Host</th>{% if report.organizations is not none %}<th scope="col">Organization</th>{% endif %}<th scope="col" class="number">Received</th><th scope="col" class="number">Requests</th><th scope="col">Protocol</th><th scope="col">Certificate issuer</th>{% if report.tls is not none %}<th scope="col">Own TLS check</th>{% endif %}</tr></thead>
+<tbody>
+{% for row in report.hosts.items %}
+<tr>
+{{ host_cell(row.name) }}
+{% if report.organizations is not none %}
+<td class="wide" data-label="Organization">{{ (row.organization or '-') | short(60) }}</td>
+{% endif %}
+<td class="number" data-label="Received">{{ row.transfer_bytes | size }}</td>
+<td class="number" data-label="Requests">{{ '{:,}'.format(row.requests) }}{% if row.failed %} <small>+{{ '{:,}'.format(row.failed) }} failed</small>{% endif %}</td>
+<td data-label="Protocol">{{ row.protocol | short(24) }}</td>
+<td data-label="Issuer">{{ (row.issuer or '-') | short(34) }}</td>
+{% if report.tls is not none %}
+<td class="wide" data-label="Own TLS check">{{ (row.check or '-') | short(60) }}</td>
+{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="note">The page's host comes first, then the hosts that sent the most bytes.{% if report.hosts.omitted %} {{ report.hosts.omitted | count('more host') }}, with {{ report.omitted_byte_share | percent }} of the bytes, in <code>{{ report.source | short(80) }}</code>.{% endif %}</p>
+</section>
+{% if report.dns is none %}
+<section>
+<h2>DNS</h2>
+<p>Not looked up. The capture ran with <code>--no-dns</code>.</p>
+</section>
+{% else %}
+<div class="pair">
+<section>
+<h2>DNS zones and nameservers</h2>
+{% if report.dns.zones.items %}
+<table>
+<thead><tr><th scope="col">Zone</th><th scope="col">Nameservers</th><th scope="col" class="number">Hosts</th></tr></thead>
+<tbody>
+{% for zone in report.dns.zones.items %}
+<tr>{{ host_cell(zone.name) }}<td>{{ zone.nameservers | short(100) }}</td><td class="number">{{ '{:,}'.format(zone.hosts) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{{ more(report.dns.zones, 'zone') }}
+{% endif %}
+{% if report.dns.without_zone %}
+<p class="note">No resolver gave the zone of {{ report.dns.without_zone | count('host') }}.</p>
+{% endif %}
+{% if report.dns.skipped %}
+<p class="note">Not looked up, because {{ 'it is not a DNS name' if report.dns.skipped == 1 else 'they are not DNS names' }}: {{ report.dns.skipped | count('host') }}.</p>
+{% endif %}
+</section>
+<section>
+<h2>CNAMEs and resolvers</h2>
+{% if report.dns.aliases.items %}
+<table>
+<thead><tr><th scope="col">Host</th><th scope="col">CNAME leads to</th></tr></thead>
+<tbody>
+{% for alias in report.dns.aliases.items %}
+<tr>{{ host_cell(alias.host) }}<td>{{ alias.target | short(60) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{{ more(report.dns.aliases, 'CNAME') }}
+{% else %}
+<p>No CNAME was found.</p>
+{% endif %}
+<p>
+{% if report.dns.differing.items %}
+The resolvers gave different addresses for {% for host in report.dns.differing.items %}{{ host | short(50) }}{{ ', ' if not loop.last }}{% endfor %}{% if report.dns.differing.omitted %} and {{ report.dns.differing.omitted | count('more host') }}{% endif %}. CDNs often do that.
+{% elif report.dns.compared %}
+The resolvers gave the same addresses for {{ report.dns.compared | count('host') }}.
+{% else %}
+Resolvers were not compared, because fewer than two answered.
+{% endif %}
+{% if report.dns.failed %}
+{{ '{:,}'.format(report.dns.failed) }} of {{ report.dns.lookups | count('lookup') }} failed.
+{% endif %}
+</p>
+</section>
+</div>
+{% endif %}
+<div class="pair">
+<section>
+<h2>Hosts by protocol</h2>
+<table class="shares">
+<thead><tr><th scope="col">Protocol</th><th scope="col" colspan="2" class="number">Hosts</th></tr></thead>
+<tbody>
+{% for row in report.protocols %}
+<tr><th scope="row">{{ row.name | short(40) }}</th><td class="plot">{{ bar(row.share) }}</td><td class="number">{{ '{:,}'.format(row.hosts) }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="note">From the first HTTPS response of each host.</p>
+</section>
+<section>
+<h2>TLS certificates</h2>
+{% if report.tls is none %}
+<p>Not checked. The capture ran with <code>--no-tls-probe</code>.</p>
+{% elif not report.tls.servers %}
+<p>The page has no HTTPS server to check.</p>
+{% else %}
+<p>Hartography's own handshakes found a valid certificate on {{ report.tls.valid }} of {{ report.tls.servers | count('server') }}.{% if report.tls.valid %} The first to expire is the one of {{ report.tls.next_server | short(60) }}, with {{ report.tls.next_days | count('day') }} left.{% endif %}</p>
+{% if report.tls.problems.items %}
+<ul>
+{% for problem in report.tls.problems.items %}
+<li><strong>{{ problem.server | short(60) }}</strong> {{ problem.result | short(80) }}</li>
+{% endfor %}
+</ul>
+{{ more(report.tls.problems, 'problem') }}
+{% endif %}
+{% endif %}
+</section>
+</div>
+<section>
+<h2>Limits</h2>
+<ul class="meta">
+<li>Control says who runs a network, not where its servers are.</li>
+<li>The shares include third parties such as fonts and ads, so they are not comparable with the figures in the IMC 2024 and PAM 2026 papers.</li>
+<li>The list of networks is incomplete. A network that is missing from it can be a CDN, a cloud or state-owned.</li>
+<li>This is one capture from one place. Another place or moment can get other servers.</li>
+{% if report.incomplete_registries %}
+<li>CAIDA's data names few organizations of these registries: {{ report.incomplete_registries | join(', ') | short(80) }}.</li>
+{% endif %}
+</ul>
+</section>
+</main>
+<footer>
+<p>Full data: <code>{{ report.source | short(80) }}</code>. “…” marks a shortened name. Report made with hartography {{ report.reported_with }}, github.com/estcarisimo/hartography.</p>
+</footer>
+</body>
+</html>
