@@ -474,6 +474,7 @@ name = "hartography"
 version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "dnspython" },
     { name = "originet" },
     { name = "playwright" },
@@ -482,7 +483,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "cryptography" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -492,6 +492,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=44" },
     { name = "dnspython", specifier = ">=2.7" },
     { name = "originet", specifier = ">=1.1.0,<1.2" },
     { name = "playwright", specifier = "==1.66.0" },
@@ -500,7 +501,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cryptography", specifier = ">=44" },
     { name = "mypy", specifier = ">=1.15" },
     { name = "pre-commit", specifier = ">=4.2" },
     { name = "pytest", specifier = ">=8.3" },
