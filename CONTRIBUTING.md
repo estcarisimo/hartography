@@ -6,7 +6,7 @@ pull requests.
 ## Setup
 
 ```bash
-git clone git@github.com:estcarisimo/hartography.git && cd hartography
+git clone https://github.com/estcarisimo/hartography.git && cd hartography
 uv sync --locked
 uv run playwright install chromium
 uv run pre-commit install
@@ -31,7 +31,8 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
 ## Pull requests
 
 - Branch from `main` (`feat/...`, `fix/...`, `chore/...`); never push to `main` directly. The
-  `protect-main` ruleset requires a pull request with green checks.
+  `protect-main` ruleset requires a pull request with green checks. Never force-push `main`;
+  undo a merged change with a revert pull request.
 - Every PR gets an independent review following `.github/REVIEW.md` and is merged only after
   `VERDICT: APPROVE` on its final commit with CI green. Merges are squash merges; the branch is
   deleted on merge.

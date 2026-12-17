@@ -17,7 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Fixed
 
-- The container image works with any `--user`. Chromium failed to start for a user ID that the
+- The container image works with any non-root `--user`. Chromium failed to start for a user ID that the
   base image does not define, because it had no writable home directory.
 
 ### Added
@@ -25,7 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - README rewritten in the house style: installation with uv or pip, an options table, output
   files, development sections, a project documentation table, a BibTeX citation and related
   resources.
-- CodeQL code scanning workflow for Python; it runs once the repository is public.
+- CodeQL code scanning workflow for Python, on pull requests, pushes to `main` and once a week.
 - `hartography capture URL`: loads the page in headless Chromium and writes `<host>.har` (no
   response bodies) and `<host>.summary.json` with, per host, requests, failed requests, bytes,
   server IP addresses and the TLS protocol (a TLS version, or QUIC for HTTP/3), subject, issuer
@@ -48,4 +48,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   that starts Chromium inside the image.
 - Community files, review brief (`.github/REVIEW.md`), Dependabot, and the `protect-main`
   ruleset as `.github/rulesets/protect-main.json`.
+- MIT license. The wheel and the container image include the `LICENSE` file.
+- README introduction with the origin of the project, and the PAM 2026 paper in the README
+  citation and `CITATION.cff`.
+- Vulnerabilities are reported through GitHub's private vulnerability reporting (`SECURITY.md`).
 - Successor of the private `where-is-hosted` prototype, started with a fresh history.

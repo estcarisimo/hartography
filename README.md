@@ -1,17 +1,23 @@
 # 🗺️ Hartography
 
-Load a website in Chrome, capture its HAR, and report where it is hosted: which providers serve
-its bytes, who signed its certificates, and which resolvers answered its DNS. It brings the
-method of our government hosting studies to any site, in one container that runs on a laptop,
-a cloud VM or a Raspberry Pi. It is the successor of the private `where-is-hosted` prototype
-("Dominico").
+**Mapping the infrastructure behind the Web.**
+
+Hartography brings a little more software engineering to the Internet measurement tools and
+methodologies we used in our academic research. It started as a tool set: the building block we
+ran for the investigations in our [IMC 2024](https://doi.org/10.1145/3646547.3688447) and
+[PAM 2026](https://doi.org/10.1007/978-3-032-18268-5_4) papers. Now, with a little bit of
+software engineering, it packages those years of research into a reusable, containerized toolkit
+for understanding the infrastructure behind a web page.
+
+The methodology builds on those two papers; the code is a rewrite. The numbers published in the
+papers came from the original tools, not from this package.
 
 [![CI](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml/badge.svg)](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
-[![License: not chosen yet](https://img.shields.io/badge/license-not%20chosen%20yet-lightgrey.svg)](#-license)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: pre-alpha, private.** Capture works: the HAR, the server IP of every request and the
+> **Status: pre-alpha.** Capture works: the HAR, the server IP of every request and the
 > TLS certificate of every HTTPS host. AS numbers and names, DNS and the report are not
 > implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
@@ -47,7 +53,7 @@ Using [uv](https://docs.astral.sh/uv/) (recommended):
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # Clone and install
-git clone git@github.com:estcarisimo/hartography.git
+git clone https://github.com/estcarisimo/hartography.git
 cd hartography
 uv sync --locked
 
@@ -58,7 +64,7 @@ uv run playwright install chromium
 Traditional pip installation:
 
 ```bash
-git clone git@github.com:estcarisimo/hartography.git
+git clone https://github.com/estcarisimo/hartography.git
 cd hartography
 pip install -e .
 playwright install chromium
@@ -206,7 +212,7 @@ src/hartography/
 
 ```bash
 # Clone and install with the development dependencies
-git clone git@github.com:estcarisimo/hartography.git
+git clone https://github.com/estcarisimo/hartography.git
 cd hartography
 uv sync --locked
 uv run playwright install chromium
@@ -298,11 +304,13 @@ setup, the checks CI runs and what a pull request needs.
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
 | [.github/REVIEW.md](.github/REVIEW.md) | The checklist every pull request is reviewed against |
 | [CITATION.cff](CITATION.cff) | Citation metadata for research use |
+| [LICENSE](LICENSE) | MIT License |
 
 ## 📝 Citation
 
-If you use Hartography in your research, please cite it and the IMC 2024 paper its method
-follows. GitHub's "Cite this repository" button reads [`CITATION.cff`](CITATION.cff).
+If you use Hartography in your research, please cite it and the IMC 2024 and PAM 2026
+papers its method follows. GitHub's "Cite this repository" button reads
+[`CITATION.cff`](CITATION.cff).
 
 ```bibtex
 @software{carisimo2026hartography,
@@ -323,11 +331,23 @@ follows. GitHub's "Cite this repository" button reads [`CITATION.cff`](CITATION.
   year      = {2024},
   doi       = {10.1145/3646547.3688447}
 }
+
+@inproceedings{carisimo2026union,
+  author    = {Carisimo, Esteban and Beir{\'o}, Mariano G. and De Angelis Riva, Lukas and
+               Buzzone, Mauricio and Bustamante, Fabi{\'a}n E.},
+  title     = {En Uni{\'o}n y Libertad: Subnational Strategies for Hosting Government Services},
+  booktitle = {Passive and Active Measurement},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer Nature Switzerland},
+  pages     = {73--102},
+  year      = {2026},
+  doi       = {10.1007/978-3-032-18268-5_4}
+}
 ```
 
 ## 📄 License
 
-Not licensed yet: the repository is private. A license is chosen before it goes public.
+Hartography is released under the [MIT License](LICENSE).
 
 ## 🔗 Related Resources
 
@@ -345,7 +365,9 @@ The measurements this tool will report follow our work on government web hosting
   **Conference**: ACM Internet Measurement Conference (IMC) 2024<br>
   **Link**: https://doi.org/10.1145/3646547.3688447
 - **Paper**: En Unión y Libertad: Subnational Strategies for Hosting Government Services<br>
+  **Authors**: Esteban Carisimo, Mariano G. Beiró, Lukas De Angelis Riva, Mauricio Buzzone,
+  Fabián E. Bustamante<br>
   **Conference**: Passive and Active Measurement Conference (PAM) 2026<br>
-  **Link**: https://cnet.fi.uba.ar/mariano.beiro/news/20260310.html (announcement)
+  **Link**: https://doi.org/10.1007/978-3-032-18268-5_4
 
 Captures run on [Playwright](https://playwright.dev/python/) and Chromium.

@@ -4,6 +4,8 @@ version = "0.1.0.dev0"
 description = "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Esteban Carisimo" }]
 keywords = ["har", "hosting", "cdn", "dns", "tls", "measurement", "playwright"]
 classifiers = [

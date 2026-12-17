@@ -1,8 +1,9 @@
 cff-version: 1.2.0
-message: "If you use hartography in your work, please cite it and the IMC 2024 paper its method follows."
+message: "If you use hartography in your work, please cite it and the IMC 2024 and PAM 2026 papers its method follows."
 title: "hartography"
 type: software
 version: 0.1.0.dev0
+license: MIT
 repository-code: "https://github.com/estcarisimo/hartography"
 abstract: "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
 keywords:
@@ -36,3 +37,21 @@ references:
     collection-title: "Proceedings of the 2024 ACM Internet Measurement Conference"
     year: 2024
     doi: "10.1145/3646547.3688447"
+  - type: conference-paper
+    title: "En Unión y Libertad: Subnational Strategies for Hosting Government Services"
+    authors:
+      - family-names: Carisimo
+        given-names: Esteban
+      - family-names: Beiró
+        given-names: Mariano G.
+      - family-names: De Angelis Riva
+        given-names: Lukas
+      - family-names: Buzzone
+        given-names: Mauricio
+      - family-names: Bustamante
+        given-names: Fabián E.
+    collection-title: "Passive and Active Measurement"
+    year: 2026
+    start: 73
+    end: 102
+    doi: "10.1007/978-3-032-18268-5_4"
