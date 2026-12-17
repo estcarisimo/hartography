@@ -184,8 +184,8 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
 
 Run these from the clone: Docker reads the seccomp profile from the host. Without it Chromium
 cannot start its sandbox and the command fails. The image runs as the non-root `pwuser` from the
-Playwright base image, or as the user given with `--user`, which must not be root. The image is built for `linux/amd64` today; `linux/arm64` (Raspberry Pi) is
-planned.
+Playwright base image, or as the user given with `--user`, which must not be root. The image is
+built for `linux/amd64` today; `linux/arm64` (Raspberry Pi) is planned.
 
 ## 🏗️ Architecture
 

@@ -108,16 +108,25 @@ def sanitize(document: dict[str, Any]) -> None:
     ----------
     document : dict
         A HAR document, as returned by :func:`load_har`.
+
+    Raises
+    ------
+    ValueError
+        If an entry or a header does not have the shape the HAR format gives it. The document
+        may then be partly sanitized and must not be saved.
     """
-    for entry in document["log"]["entries"]:
-        for message in (entry.get("request", {}), entry.get("response", {})):
-            message["cookies"] = []
-            message["headers"] = [
-                header
-                for header in message.get("headers", [])
-                if header["name"].lower() not in SENSITIVE_HEADERS
-            ]
-        entry.get("request", {}).pop("postData", None)
+    try:
+        for entry in document["log"]["entries"]:
+            for message in (entry.get("request", {}), entry.get("response", {})):
+                message["cookies"] = []
+                message["headers"] = [
+                    header
+                    for header in message.get("headers", [])
+                    if header["name"].lower() not in SENSITIVE_HEADERS
+                ]
+            entry.get("request", {}).pop("postData", None)
+    except (AttributeError, KeyError, TypeError) as error:
+        raise ValueError(f"malformed HAR entry: {error!r}") from error
 
 
 def entry_bytes(entry: Mapping[str, Any]) -> int:

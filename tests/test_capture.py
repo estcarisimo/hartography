@@ -271,7 +271,16 @@ def test_the_raw_recording_stays_out_of_the_output_directory(
 
 
 @pytest.mark.behaviour
-@pytest.mark.parametrize("recording", ["{", "{}", '{"log": {"entries": [{"request": {"headers"'])
+@pytest.mark.parametrize(
+    "recording",
+    [
+        "{",
+        "{}",
+        '{"log": {"entries": [{"request": {"headers": [{"value": "no name"}]}}]}}',
+        '{"log": {"entries": [{"request": {"headers": ["not an object"]}}]}}',
+        '{"log": {"entries": [{"response": "not an object"}]}}',
+    ],
+)
 def test_a_recording_that_cannot_be_sanitized_keeps_an_earlier_har(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, recording: str
 ) -> None:
