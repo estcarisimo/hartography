@@ -19,8 +19,7 @@ papers came from the original tools, not from this package.
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
-> HTTPS host, checked with a handshake of our own. The report is not implemented yet; see
-> [CHANGELOG.md](CHANGELOG.md).
+> HTTPS host. The report is not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -38,9 +37,9 @@ papers came from the original tools, not from this package.
 - 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and authoritative
   nameservers of every host, as seen by the system's resolver, Cloudflare, Google and Quad9,
   and whether they agree.
-- 🔐 **TLS Checks of Our Own**: after the page has loaded, a separate handshake with every HTTPS
-  server says whether its certificate is valid or why not, when it expires, which CA issued it,
-  and whether the server accepts TLS 1.2 and 1.3. It is kept apart from what Chromium saw.
+- 🔐 **TLS Checks of Our Own**: a separate handshake with each HTTPS server of the page says whether
+  its certificate is valid and when it expires. This opens extra connections to those servers;
+  `--no-tls-probe` turns it off. Details are in [docs/tls.md](docs/tls.md).
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
@@ -52,9 +51,7 @@ papers came from the original tools, not from this package.
 - 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads the page you ask for and
   whatever that page itself requests, and downloads public routing data from CAIDA; addresses
   are looked up locally and are not sent anywhere. It does send the page's **host names** to
-  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)), and opens a few **extra TLS
-  connections** to the page's own servers, unless you pass `--no-tls-probe` (see
-  [TLS Probes](#tls-probes)).
+  public DNS resolvers, unless you pass `--no-dns` (see [DNS](#dns)).
 
 ## 🚀 Quick Start
 
@@ -137,12 +134,6 @@ uv run hartography capture example.com -o out --force --no-dns
 # Ask only the system's resolver, or choose others by name or IP address
 uv run hartography capture example.com -o out --force --dns-resolver system
 uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
-
-# Do not open extra TLS connections to the page's servers
-uv run hartography capture example.com -o out --force --no-tls-probe
-
-# Wait longer for servers that are slow to answer the TLS probes
-uv run hartography capture example.com -o out --force --tls-timeout 10
 
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
@@ -268,48 +259,6 @@ network, or a copy of the host's nameservers on the default one.
 
 TTLs are what each resolver reported, which is usually the time left in its cache.
 
-### TLS Probes
-
-After the page has loaded, Hartography makes its own TLS handshakes with the page's HTTPS servers,
-at the address Chromium connected to.
-
-> **Extra connections:** each server gets one to three more TCP connections from your address, one
-> after the other, with the host name in clear text (SNI). Only handshakes are made; no HTTP request
-> is sent. Pass `--no-tls-probe` to make none.
-
-These results are **not what Chromium saw**. `TLS` and `ISSUER` in the table, and `tls` in the
-summary, are Chromium's. `PROBE` in the table, and `tls_probes` in the summary, are Hartography's
-own. They can differ: a server may choose another certificate or version for another client.
-
-| `PROBE` | Meaning |
-| --- | --- |
-| `valid, 73d left` | The chain leads to the trust store, the certificate covers the host, and it expires in 73 days |
-| `expired`, `not_yet_valid` | A certificate of the chain is outside its validity dates |
-| `self_signed` | The server's certificate signs itself |
-| `unknown_issuer` | The chain does not lead to the trust store |
-| `name_mismatch` | The certificate does not cover the host name |
-| `other` | Any other OpenSSL error; `validation.message` in the summary has its text |
-| `connection_refused`, `timeout`, `handshake_failure`, `unreachable`, `name_resolution_failed` | The probe got no certificate to judge |
-| `malformed_certificate` | The certificate passed validation but could not be read |
-| `-` | Not probed |
-
-OpenSSL stops at the first problem, so a certificate with several shows one. The summary still has
-the details of a certificate that fails: subject, issuer and its organization, validity, days left
-when the capture started and number of SAN entries. `accepts_tls_1_2` and `accepts_tls_1_3` are
-`false` only if the server refused that version, and `null` if the probe could not tell.
-
-Servers are probed if Chromium connected to them, or if it rejected their certificate or failed
-the TLS handshake. In the second case the HAR has no address, so the system's resolver is asked for
-it, even with `--no-dns`. Other failed requests, such as blocked ones, are not probed. Probes are
-not retried, so one dropped connection counts as a failure. A failed probe does not fail the
-capture; the `Probes:` line counts them.
-
-**Trust store.** Certificates are checked against OpenSSL's default trust store, which is normally
-the operating system's CA bundle; `SSL_CERT_FILE` and `SSL_CERT_DIR` change it. Chromium has its
-own root store and stricter rules, so the two can disagree. Revocation is not checked. If the trust
-store is empty, the command exits with code 1 without loading the page, unless `--no-tls-probe` is
-given.
-
 ### Output Files
 
 - `<host>.har`: the sanitized HAR. Response bodies and submitted data (`postData`) are left out,
@@ -323,11 +272,9 @@ given.
   `routing` the snapshots used, with their dates and URLs, and `update_check`. The host's `dns`
   has each resolver's CNAME chain, addresses, TTLs, zone and nameservers, with the UTC time of
   each query, and `a_differs` and `aaaa_differs`; hosts that are not DNS names have the reason
-  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. The host's
-  `tls_probes` has the result of [Hartography's own handshake](#tls-probes), one per port, and the
-  top-level `tls_probes` the trust store, the timeout and how the probes ended. Fields the browser
-  did not report are `null`, and so are the routing fields with `--no-routing`, the DNS fields with
-  `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
+  under `skipped`. The top-level `dns` lists the resolvers and how their lookups ended. Fields
+  the browser did not report are `null`, and so are the routing fields with `--no-routing` and
+  the DNS fields with `--no-dns`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -404,7 +351,6 @@ src/hartography/
 ├── as2org.py       # AS → organization: downloads, caches and reads CAIDA AS2Org
 ├── routing.py      # IP → AS with originet, and the share of each organization
 ├── dns.py          # CNAME, A, AAAA, TTLs and zone of each host, per resolver
-├── tls.py          # own TLS handshakes: certificate, validation, versions
 ├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
@@ -437,8 +383,7 @@ uv run pytest -m behaviour --no-cov
 
 `pytest` enforces a 90 % coverage floor and requires every test to carry exactly one of the
 markers `math` or `behaviour`. Tests never touch the internet: captures run against a local
-HTTP and HTTPS server, DNS lookups against local DNS servers, and TLS probes against local TLS
-servers with throwaway CAs.
+HTTP and HTTPS server, and DNS lookups against local DNS servers.
 
 ### Code Quality
 
@@ -515,8 +460,7 @@ Summary: /out/www.argentina.gob.ar.summary.json
 ```
 
 `static.botmaker.com` shows why DNS and hosting are kept apart: Chromium was served by
-`185.93.1.247`, an address that none of the lookups made after the page loaded returned. The TLS
-probe connected to the address Chromium used.
+`185.93.1.247`, an address that none of the lookups made after the page loaded returned.
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.

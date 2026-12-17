@@ -25,6 +25,7 @@ organization and DNS lookups, and TLS probes) exist; the report does not yet.
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
 | `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
+| `docs/` | Reference pages that the README links to |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
