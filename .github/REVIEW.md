@@ -30,7 +30,8 @@ maintainer would be: concrete, evidence-based findings with file:line, and no pr
 4. Run and report verbatim: `uv lock --check`, `uv sync --locked`, `uv run ruff check .`,
    `uv run ruff format --check .`, `uv run mypy`, `uv run pytest`. If Chromium cannot be
    installed in your environment, say so and report which tests could not run. If Docker is
-   available: `docker build -t review .` and `docker run --rm --ipc=host review doctor`.
+   available: `docker build -t review .` and
+   `docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json review doctor`.
 
 ## What to check
 

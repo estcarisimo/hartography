@@ -18,6 +18,7 @@ RUN uv sync --locked --no-dev --no-editable \
     && mkdir /out \
     && chown pwuser:pwuser /out
 
+ENV HOME=/tmp
 USER pwuser
 WORKDIR /out
 ENTRYPOINT ["hartography"]

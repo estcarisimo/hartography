@@ -25,10 +25,20 @@ section will link to it.
 
 - `hartography doctor` launches headless Chromium and closes it without opening any page.
 - `hartography capture` loads the URL it is given in a fresh browser profile and writes a HAR
-  and a JSON summary into the output directory. Playwright starts Chromium without its own
-  sandbox by default, so the container is the boundary: run captures of untrusted sites there.
-  It overwrites files only with `--force`. `--ignore-https-errors` turns off certificate checks
-  for that one page load.
+  and a JSON summary into the output directory. It overwrites files only with `--force`.
+  `--ignore-https-errors` turns off certificate checks for that one page load.
+- Both commands start Chromium with its sandbox on. There is no option to turn it off and no
+  fallback: if the sandbox cannot start, the command fails. In the container the sandbox needs
+  `security/seccomp-chromium.json`, which is Docker's default seccomp profile plus permission to
+  create user namespaces. That opens more of the host's kernel to code in the container than the
+  default profile does; in exchange, a page's renderer runs in its own namespaces with
+  Chromium's stricter seccomp filter. `security/apparmor-chromium` gives the same permission, on
+  Ubuntu hosts, to Playwright's Chromium only.
+- The saved HAR has no bodies, no submitted form data, no cookies and no `Cookie`, `Set-Cookie`,
+  `Authorization` or `Proxy-Authorization` headers. Chromium's unsanitized recording is written
+  to a temporary directory that only the current user can read, and deleted when the capture
+  ends or fails; a process killed with `SIGKILL` can leave it there. URLs and other headers are
+  kept as they are, so a token in a query string or in a custom header stays in the HAR.
 - It sends no telemetry.
 
 ## What is in place
@@ -44,6 +54,7 @@ section will link to it.
 - To turn on in the repository settings (an owner's step): Dependabot alerts and security
   updates, secret scanning with push protection, and, when the repository is public, private
   vulnerability reporting.
-- Container: official Playwright base image pinned by tag and digest, non-root user.
+- Container: official Playwright base image pinned by tag and digest, non-root user,
+  Chromium's sandbox on.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.

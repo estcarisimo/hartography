@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Security
+
+- The saved HAR is sanitized: `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization`
+  headers, the `cookies` lists and the request's `postData` (submitted form fields) are removed.
+  Chromium's raw recording never enters the output directory.
+- Chromium runs with its sandbox on, and fails with a hint when the sandbox cannot start; there is
+  no unsandboxed fallback. In Docker, pass
+  `--security-opt seccomp=security/seccomp-chromium.json`; on Ubuntu 23.10 and later without
+  Docker, install `security/apparmor-chromium`.
+
+### Fixed
+
+- The container image works with any `--user`. Chromium failed to start for a user ID that the
+  base image does not define, because it had no writable home directory.
+
 ### Added
 
 - README rewritten in the house style: installation with uv or pip, an options table, output

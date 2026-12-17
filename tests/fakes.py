@@ -29,7 +29,7 @@ class FakePage:
 
 
 class FakeContext:
-    """A recording context that writes a HAR when closed, as Playwright does."""
+    """A recording context that writes ``har`` when closed, as Playwright does."""
 
     def __init__(
         self,
@@ -37,10 +37,12 @@ class FakeContext:
         goto_error: str | None = None,
         wait_error: str | None = None,
         close_error: str | None = None,
+        har: str = '{"log": {"entries": []}}',
     ) -> None:
         self.goto_error = goto_error
         self.wait_error = wait_error
         self.close_error = close_error
+        self.har = har
         self.har_path: Path | None = None
         self.closed = False
 
@@ -52,7 +54,7 @@ class FakeContext:
         """Write the HAR, then raise the configured error if any."""
         self.closed = True
         if self.har_path is not None:
-            self.har_path.write_text('{"log": {"entries": []}}')
+            self.har_path.write_text(self.har)
         if self.close_error is not None:
             raise Error(self.close_error)
 

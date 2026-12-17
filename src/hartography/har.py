@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 HTTP_SCHEMES = frozenset({"http", "https"})
 
+SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization", "set-cookie"})
+
 
 @dataclass(frozen=True)
 class TlsDetails:
@@ -92,6 +94,30 @@ def load_har(path: Path) -> dict[str, Any]:
     ):
         raise ValueError(f"{path} is not a HAR file: no log.entries list")
     return document
+
+
+def sanitize(document: dict[str, Any]) -> None:
+    """Remove cookies, credentials and request bodies from a HAR document, in place.
+
+    In every entry, the headers named in ``SENSITIVE_HEADERS`` are dropped whatever their case,
+    the ``cookies`` lists are emptied, and the request's ``postData`` is dropped: Playwright
+    records the fields of a submitted form there even when it is told to omit bodies. Everything
+    else is kept, including sizes, server addresses, TLS details and the other headers.
+
+    Parameters
+    ----------
+    document : dict
+        A HAR document, as returned by :func:`load_har`.
+    """
+    for entry in document["log"]["entries"]:
+        for message in (entry.get("request", {}), entry.get("response", {})):
+            message["cookies"] = []
+            message["headers"] = [
+                header
+                for header in message.get("headers", [])
+                if header["name"].lower() not in SENSITIVE_HEADERS
+            ]
+        entry.get("request", {}).pop("postData", None)
 
 
 def entry_bytes(entry: Mapping[str, Any]) -> int:

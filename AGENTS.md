@@ -13,13 +13,14 @@ lookups, DNS and the report do not yet.
 | Path | Purpose |
 | --- | --- |
 | `src/hartography/cli.py` | Typer CLI: options, logging setup, exit codes |
-| `src/hartography/browser.py` | Launches Chromium; `BrowserUnavailableError` with an install hint |
-| `src/hartography/capture.py` | Loads a page and records its HAR (no bodies) |
-| `src/hartography/har.py` | Reads a HAR and summarizes it per host |
+| `src/hartography/browser.py` | Launches Chromium, sandbox on; `BrowserUnavailableError` with a hint |
+| `src/hartography/capture.py` | Loads a page and saves its sanitized HAR |
+| `src/hartography/har.py` | Reads a HAR, sanitizes it and summarizes it per host |
 | `src/hartography/summary.py` | Summary JSON and the terminal table |
 | `tests/sites.py` | Local HTTP and HTTPS sites (throwaway CA) for capture tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
+| `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -30,7 +31,8 @@ uv run playwright install chromium
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest
-docker build -t hartography . && docker run --rm --ipc=host hartography doctor
+docker build -t hartography .
+docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 ```
 
 ## Conventions
@@ -41,6 +43,9 @@ docker build -t hartography . && docker run --rm --ipc=host hartography doctor
 - `logging` with a module-level logger; `typer.echo` only for the CLI's own output.
 - Fail loudly: no silent fallbacks, no swallowed exceptions. A missing browser raises
   `BrowserUnavailableError` with install instructions.
+- Chromium always runs with its sandbox: never add `--no-sandbox` or an unsandboxed fallback.
+- No saved file holds cookies, credentials or bodies. Chromium's raw recording stays in a private
+  temporary directory; only the document that `har.sanitize` cleaned reaches the output directory.
 - Every test carries exactly one marker: `math` (compared against an independent computation)
   or `behaviour` (pins current behavior).
 - The `playwright` pin in `pyproject.toml` and the base image tag in the `Dockerfile` move
