@@ -26,7 +26,7 @@ before public disclosure.
 - `hartography capture` loads the URL it is given in a fresh browser profile and writes a HAR
   and a JSON summary into the output directory. It overwrites files only with `--force`.
   `--ignore-https-errors` turns off certificate checks for that one page load.
-- Both commands start Chromium with its sandbox on. There is no option to turn it off and no
+- Every command starts Chromium with its sandbox on. There is no option to turn it off and no
   fallback: if the sandbox cannot start, the command fails. In the container the sandbox needs
   `security/seccomp-chromium.json`, which is Docker's default seccomp profile plus permission to
   create user namespaces. That opens more of the host's kernel to code in the container than the
@@ -61,6 +61,11 @@ before public disclosure.
   describe the ones that fail validation; nothing is sent over them. If Chromium rejected a
   server's certificate, its host name is resolved again with the system's resolver, even with
   `--no-dns`.
+- `hartography report`, and `capture --report`, read the JSON summary and write an HTML file and a PDF.
+  They open no network connections. Text from the page, DNS and certificates is escaped, the HTML
+  has no scripts and a content security policy that forbids scripts and requests, and Chromium prints
+  the PDF offline with scripts off. The report leaves out query strings and the addresses of the DNS
+  resolvers.
 - It sends no telemetry.
 
 ## What is in place

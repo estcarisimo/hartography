@@ -6,7 +6,7 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
 reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with AS,
-organization, provider, control and DNS lookups, and TLS probes) exist; the report does not yet.
+organization, provider, control and DNS lookups, and TLS probes) and `report` exist.
 
 ## Layout
 
@@ -27,14 +27,18 @@ organization, provider, control and DNS lookups, and TLS probes) exist; the repo
 | `src/hartography/dns.py` | CNAME chain, A, AAAA, TTLs and zone of each host, per resolver |
 | `src/hartography/tls.py` | Own TLS handshakes: certificate, validation and versions per server |
 | `src/hartography/summary.py` | Summary JSON and the terminal tables |
+| `src/hartography/report.py` | Reads a summary and decides what the report shows |
+| `src/hartography/render.py` | Report to HTML with Jinja2, HTML to PDF with Chromium |
+| `src/hartography/templates/report.html` | The report's page and its styles |
 | `tests/sites.py` | Local HTTP, HTTPS and TLS servers with throwaway CAs |
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
 | `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
 | `tests/rules_data.py` | Synthetic `networks.toml` for provider and control tests |
+| `tests/report_data.py` | Synthetic captures for report tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, attribution, providers and control, DNS, TLS probes, output files, sandbox |
+| `docs/` | Reference, one topic per file: options, attribution, providers and control, report, DNS, TLS probes, output files, sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -78,6 +82,10 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   the resolver it happened to.
 - `tls` in the summary is what Chromium saw; `tls_probes` is Hartography's own handshake. Never fill
   one from the other. A certificate that fails validation is described, never reported as valid.
+- The report comes from the summary alone. Every string in it is untrusted: leave Jinja2's autoescape
+  and the `visible` finalizer on, add no scripts, links or `safe` filter, and print no resolver
+  address or query string. What does not fit is counted, never dropped in silence.
+- Report examples in the repository or in a PR are synthetic, never a real site with its providers.
 - CAIDA data never goes into the repository or the image: its terms grant use, not
   redistribution.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.

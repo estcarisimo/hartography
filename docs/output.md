@@ -1,7 +1,8 @@
 # Output files
 
 `hartography capture` writes two files. They are named after the host, and after the port too when
-the URL has one. A failed capture writes no HAR and leaves an earlier capture of the same host as
+the URL has one. With `--report`, or from `hartography report`, there are two more: the
+[report](report.md) as HTML and as PDF. A failed capture writes no HAR and leaves an earlier capture of the same host as
 it was, even with `--force`.
 
 ## `<host>.har`

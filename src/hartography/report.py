@@ -479,8 +479,8 @@ def load_report(path: Path) -> Report:
         return build_report(summary, path.name)
     except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as error:
         raise ReportError(
-            f"{path} is not a complete summary ({type(error).__name__}: {str(error)!r}). An "
-            "earlier version of hartography may have written it: capture the page again."
+            f"{path} is not a complete summary ({error!r}). An earlier "
+            " version of hartography may have written it: capture the page again."
         ) from error
 
 

@@ -1,0 +1,77 @@
+# The report
+
+The report is one page that says where a website is hosted. It is written twice: as an HTML file that
+works on its own, and as a PDF on A4 paper.
+
+```bash
+# Capture a page and write its report
+uv run hartography capture example.com -o out --report
+
+# Write the report of an earlier capture, without loading the page again
+uv run hartography report out/example.com.summary.json
+```
+
+Both commands write `<host>.report.html` and `<host>.report.pdf`. The second one puts them next to
+the summary, or in `--output-dir`. Everything in the report comes from the
+[summary](output.md#hostsummaryjson). Making it uses no network.
+
+## What it shows
+
+1. **The main answer**: the organization that served the most bytes, and its share. If more bytes
+   are unattributed than any organization served, the sentence says that first.
+2. **Shares of bytes and requests** per [organization](attribution.md), per
+   [provider and per control category](providers-and-control.md). Each table adds up to the whole
+   page and always has a row for what is unknown. `Top three's bytes` is the share of the three
+   organizations with the most bytes.
+3. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another
+   provider than their address does.
+4. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
+   of [Hartography's own TLS check](tls.md).
+5. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. Names come from any
+   of the resolvers. If they disagree about the zone of a host, the most specific one counts.
+6. **Hosts by protocol** and **certificates**: how many are valid, which one expires first and what is
+   wrong with the others. `QUIC (HTTP/3)` is explained under [the `TLS` column](output.md#the-tls-column).
+
+If the server answered with an [HTTP error](options.md#when-the-page-is-an-error), the report opens with
+a warning that it describes the error page and not the site. If Chromium reported no status, it says
+that the status is unknown. If part of the capture was turned off, as with `--no-dns`, its section says
+so.
+
+## When there is too much for a page
+
+The text never shrinks to fit. The report shows the first rows of each list, says how many are left out
+and names the summary file that has them:
+
+| List | Rows |
+| --- | --- |
+| Organizations, providers | 5, then one row that adds up the others, then the unknown part |
+| Hosts | 10: the page's own host, then the ones with the most bytes |
+| Conflicts, DNS zones, CNAMEs, certificate problems | 5 each |
+
+Long names are cut in the middle with `…`. A capture with up to about ten hosts fits on one A4 page. One that
+fills every list, or has very long names, takes two.
+
+## Before you share it
+
+The report names every host it lists and their nameservers. If you captured an internal site, that
+includes internal names. It leaves out:
+
+- The query string, the fragment and any user name of the page's URL, because they can hold a token.
+- The addresses of the DNS resolvers. The system's resolver is shown as `system`, and one that you gave
+  by IP address as `another resolver`. The report does not say which resolver gave which answer.
+- Your IP address. Hartography does not look it up.
+
+The [summary](output.md) and the HAR do hold the first two.
+
+## How it is made
+
+- The HTML has its styles inside, no scripts, no links and no external files. Its content security
+  policy forbids scripts and requests.
+- Host names, URLs, DNS answers and certificate fields are untrusted. They are escaped, and invisible
+  characters or ones that change the direction of the text are spelled out, such as `\u202e`.
+- The PDF is printed by the same [sandboxed Chromium](chromium-sandbox.md) that captures pages, offline
+  and with scripts off.
+- If either file cannot be made, neither is written. With `capture --report`, the HAR and the summary
+  stay.
+- `capture --force` without `--report` leaves an earlier report as it was. The capture time at its top
+  says which capture it describes.

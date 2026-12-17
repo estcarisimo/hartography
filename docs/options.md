@@ -8,6 +8,7 @@ Run these commands from the clone. If you installed with pip, leave out `uv run`
 | `uv run hartography --help` | Prints the help |
 | `uv run hartography doctor` | Launches headless Chromium and prints its version and executable |
 | `uv run hartography capture <url>` | Loads a page, saves its HAR and a summary, and prints the tables |
+| `uv run hartography report <summary>` | Writes the [report](report.md) of an earlier capture from its summary, without loading the page |
 
 `uv run python -m hartography` runs the same program. To log debug messages to stderr, put `-v` or
 `--verbose` before the command: `uv run hartography -v capture example.com -o out`.
@@ -33,6 +34,7 @@ Run these commands from the clone. If you installed with pip, leave out `uv run`
 | `--dns-timeout` | 3 | Seconds to wait for each DNS reply |
 | `--no-tls-probe` | off | Do not open [extra TLS connections](tls.md) to the page's HTTPS servers |
 | `--tls-timeout` | 5 | Seconds to wait for each connection and each handshake of the TLS probes |
+| `--report` | off | Also write the [report](report.md), as HTML and PDF |
 
 These options cannot be combined:
 
@@ -43,6 +45,15 @@ These options cannot be combined:
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway. Its
 TLS details still show who signed the certificate.
+
+## Report options
+
+`report` takes the path of a `<host>.summary.json` file.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-o`, `--output-dir` | the summary's directory | Where the HTML and the PDF go |
+| `--force` | off | Overwrite an earlier report |
 
 ## When the page is an error
 
@@ -93,6 +104,10 @@ uv run hartography capture example.com -o out --force --no-tls-probe
 
 # Wait longer for servers that are slow to answer the TLS probes
 uv run hartography capture example.com -o out --force --tls-timeout 10
+
+# Write the report too, or write it later from the summary
+uv run hartography capture example.com -o out --force --report
+uv run hartography report out/example.com.summary.json --force
 ```
 
 ## Exit codes
@@ -101,10 +116,13 @@ uv run hartography capture example.com -o out --force --tls-timeout 10
   [HTTP error](#when-the-page-is-an-error) do not change the exit code.
 - **1**: the command failed, and the message says why:
   - Chromium or its [sandbox](chromium-sandbox.md) did not start, or the page did not load.
-  - An earlier capture of the same host exists and `--force` is not given.
+  - An earlier capture or report of the same host exists and `--force` is not given.
   - There is no usable [routing data](attribution.md#snapshots-and-the-cache).
   - The system has no [DNS resolver](dns.md#failures-and-limits).
   - The [trust store](tls.md#trust-store) for the TLS probes is empty.
-- **2**: the URL or an option is not valid.
+  - The summary given to `report` cannot be read, or its `schema` is not supported.
+  - Chromium could not print the report. With `capture --report`, the HAR and the summary are kept.
+- **2**: the URL or an option is not valid, or the summary file does not exist.
 
-In the last four cases of code 1, the page is not loaded.
+The page is not loaded if an earlier file, the routing data, the resolver or the trust store is the
+reason.

@@ -750,3 +750,88 @@ def test_capture_stops_before_the_page_without_ca_certificates(
     assert result.exit_code == 1
     assert "no CA certificates" in result.stderr
     assert "--no-tls-probe" in result.stderr
+
+
+@pytest.mark.behaviour
+def test_capture_with_a_report_then_again_from_the_summary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    args = ["capture", "www.example.test", "-o", str(tmp_path), "--report"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    html = tmp_path / "www.example.test.report.html"
+    pdf = tmp_path / "www.example.test.report.pdf"
+    assert result.stdout.splitlines()[-2:] == [f"Report:  {html}", f"PDF:     {pdf}"]
+    assert html.read_text().startswith("<!DOCTYPE html>")
+    assert pdf.read_bytes().startswith(b"%PDF-")
+
+    def no_capture(*_: object, **__: object) -> CaptureResult:
+        raise AssertionError("the report must not load the page")
+
+    monkeypatch.setattr("hartography.cli.capture", no_capture)
+    summary = tmp_path / "www.example.test.summary.json"
+    refused = runner.invoke(app, ["report", str(summary)])
+    assert refused.exit_code == 1
+    assert "pass --force" in refused.stderr
+    first = html.read_text()
+    again = runner.invoke(app, ["report", str(summary), "--force"])
+    assert again.exit_code == 0, again.output
+    assert html.read_text() == first
+    elsewhere = runner.invoke(app, ["report", str(summary), "-o", str(tmp_path / "new" / "dir")])
+    assert elsewhere.exit_code == 0, elsewhere.output
+    assert (tmp_path / "new" / "dir" / html.name).read_text() == first
+
+
+@pytest.mark.behaviour
+def test_capture_without_report_writes_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    (tmp_path / "www.example.test.report.pdf").write_text("earlier")
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "www.example.test.report.html").exists()
+    assert (tmp_path / "www.example.test.report.pdf").read_text() == "earlier"
+
+
+@pytest.mark.behaviour
+def test_capture_refuses_to_overwrite_a_report_before_loading_the_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    (tmp_path / "www.example.test.report.pdf").write_text("earlier")
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), "--report"])
+    assert result.exit_code == 1
+    assert "www.example.test.report.pdf already exists; pass --force" in result.stderr
+    assert not (tmp_path / "www.example.test.har").exists()
+
+
+@pytest.mark.behaviour
+def test_a_report_that_cannot_be_printed_keeps_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def unavailable(_: str) -> bytes:
+        raise BrowserUnavailableError("Chromium is gone")
+
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    monkeypatch.setattr("hartography.cli.print_pdf", unavailable)
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), "--report"])
+    assert result.exit_code == 1
+    assert "No report was written. Chromium is gone" in result.stderr
+    assert sorted(path.name for path in tmp_path.iterdir()) == [
+        "www.example.test.har",
+        "www.example.test.summary.json",
+    ]
+
+
+@pytest.mark.behaviour
+def test_report_rejects_an_unsupported_schema_and_a_missing_file(tmp_path: Path) -> None:
+    summary = tmp_path / "www.example.test.summary.json"
+    missing = runner.invoke(app, ["report", str(summary)])
+    assert missing.exit_code == 2
+    summary.write_text('{"schema": 99}')
+    result = runner.invoke(app, ["report", str(summary)])
+    assert result.exit_code == 1
+    assert "has schema 99" in result.stderr
+    assert [path.name for path in tmp_path.iterdir()] == [summary.name]
