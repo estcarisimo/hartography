@@ -15,7 +15,8 @@ Chromium, or the reverse. Revocation is not checked here.
 import logging
 import socket
 import ssl
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -23,12 +24,17 @@ from enum import StrEnum
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
+from hartography.har import request_host, server_ip
+
 logger = logging.getLogger(__name__)
 
+DEFAULT_TIMEOUT = 5.0
+TLS_FAILURE_PREFIXES = ("net::ERR_CERT_", "net::ERR_SSL_")
 PROBE_SOURCE = "hartography-handshake"
 VERSION_REFUSALS = frozenset({"TLSV1_ALERT_PROTOCOL_VERSION", "UNSUPPORTED_PROTOCOL"})
 
@@ -202,8 +208,6 @@ class TlsProbe:
         The server certificate, also when it failed validation.
     validation : ProbeValidation or None
         Verdict on the certificate, or ``None`` when no certificate was judged.
-    trust_store : str
-        Trust store that ``validation`` refers to.
     """
 
     host: str
@@ -217,7 +221,6 @@ class TlsProbe:
     tls_1_2_detail: str | None
     certificate: ProbedCertificate | None
     validation: ProbeValidation | None
-    trust_store: str
 
     def to_record(self) -> dict[str, Any]:
         """Return the probe as a JSON-ready dict.
@@ -236,6 +239,89 @@ class TlsProbe:
 
 
 @dataclass(frozen=True)
+class TrustStore:
+    """The CAs that certificates are validated against.
+
+    Attributes
+    ----------
+    description : str
+        Where the CAs come from.
+    context : ssl.SSLContext
+        Client context that trusts them, offers TLS 1.2 and 1.3, and validates the chain and the
+        host name.
+    """
+
+    description: str
+    context: ssl.SSLContext
+
+
+@dataclass(frozen=True)
+class TlsReport:
+    """Hartography's own handshakes with the servers of a capture.
+
+    Attributes
+    ----------
+    trust_store : str
+        Trust store that every :class:`ProbeValidation` refers to.
+    timeout : float
+        Seconds allowed for each connection attempt and each handshake.
+    reference_time : datetime
+        Time that the days until expiry count from.
+    probes : dict of ProbeTarget to TlsProbe
+        One probe per target, in the order given.
+    """
+
+    trust_store: str
+    timeout: float
+    reference_time: datetime
+    probes: dict[ProbeTarget, TlsProbe]
+
+    def outcomes(self) -> Counter[ProbeOutcome]:
+        """Count how the probes ended.
+
+        Returns
+        -------
+        Counter of ProbeOutcome
+            One per target.
+        """
+        return Counter(probe.outcome for probe in self.probes.values())
+
+    def for_host(self, host: str) -> list[TlsProbe]:
+        """Return the probes of one host, one per port.
+
+        Parameters
+        ----------
+        host : str
+            Host name, as in the targets.
+
+        Returns
+        -------
+        list of TlsProbe
+            Empty if the host was not probed.
+        """
+        return [probe for target, probe in self.probes.items() if target.host == host]
+
+    def to_record(self) -> dict[str, Any]:
+        """Return how the probes were made as a JSON-ready dict.
+
+        Returns
+        -------
+        dict
+            ``source``, which marks the probes as Hartography's own handshakes, ``trust_store``,
+            ``timeout`` in seconds, ``reference_time`` and how many probes had each outcome.
+        """
+        return {
+            "source": PROBE_SOURCE,
+            "trust_store": self.trust_store,
+            "timeout": self.timeout,
+            "reference_time": self.reference_time.isoformat(),
+            "outcomes": {
+                outcome.value: count for outcome, count in sorted(self.outcomes().items())
+            },
+        }
+
+
+@dataclass(frozen=True)
 class _Contexts:
     """Client contexts shared by every probe of one run.
 
@@ -247,14 +333,11 @@ class _Contexts:
         Offers the same and accepts any certificate, to read the ones that fail validation.
     tls_1_2_only : ssl.SSLContext
         Offers only TLS 1.2 and accepts any certificate.
-    trust_store : str
-        Description of the trust store of ``validating``.
     """
 
     validating: ssl.SSLContext
     inspecting: ssl.SSLContext
     tls_1_2_only: ssl.SSLContext
-    trust_store: str
 
 
 @dataclass(frozen=True)
@@ -353,14 +436,48 @@ def days_until_expiry(valid_to: datetime, at: datetime) -> int:
     return (valid_to - at).days
 
 
+def probe_targets(entries: Iterable[Mapping[str, Any]]) -> list[ProbeTarget]:
+    """Choose the servers to probe from a HAR: the HTTPS ones that Chromium reached.
+
+    A server counts as reached if the HAR has its address, or if Chromium gave up on its
+    certificate or its handshake, in which case the HAR has no address. Requests that failed
+    otherwise, such as blocked, aborted or unresolved ones, choose nothing: Chromium never talked
+    to those servers.
+
+    Parameters
+    ----------
+    entries : Iterable of Mapping
+        The ``log.entries`` of a HAR document.
+
+    Returns
+    -------
+    list of ProbeTarget
+        One per host and port, with the first address Chromium used, or without an address if
+        the HAR has none.
+    """
+    addresses: dict[tuple[str, int], str | None] = {}
+    for entry in entries:
+        host = request_host(entry)
+        parts = urlsplit(entry.get("request", {}).get("url", ""))
+        if host is None or parts.scheme != "https":
+            continue
+        address = server_ip(entry)
+        failure = entry.get("response", {}).get("_failureText") or ""
+        if address is None and not failure.startswith(TLS_FAILURE_PREFIXES):
+            continue
+        server = (host, parts.port or 443)
+        addresses[server] = addresses.get(server) or address
+    return [ProbeTarget(host, port, address) for (host, port), address in addresses.items()]
+
+
 def probe_tls(
     targets: Iterable[ProbeTarget],
     *,
+    trust_store: TrustStore,
     at: datetime,
-    timeout: float = 5.0,
+    timeout: float = DEFAULT_TIMEOUT,
     concurrency: int = 8,
-    ca_file: Path | None = None,
-) -> dict[ProbeTarget, TlsProbe]:
+) -> TlsReport:
     """Probe servers with Hartography's own handshakes.
 
     Each distinct target takes one to three handshakes, one after the other and all to the same
@@ -372,6 +489,8 @@ def probe_tls(
     ----------
     targets : Iterable of ProbeTarget
         Servers to probe. Repeated targets are probed once.
+    trust_store : TrustStore
+        CAs to validate against, from :func:`load_trust_store`.
     at : datetime
         Reference time for the days until expiry, timezone-aware. Validation itself uses the
         system clock.
@@ -380,20 +499,16 @@ def probe_tls(
         The system resolver, used for targets without an address, has its own timeout.
     concurrency : int
         How many targets to probe at the same time.
-    ca_file : pathlib.Path or None
-        PEM file with the only CAs to trust, or ``None`` for OpenSSL's default trust store.
 
     Returns
     -------
-    dict
+    TlsReport
         One probe per distinct target, in the order given.
 
     Raises
     ------
     ValueError
         If ``at`` is naive, or ``timeout`` or ``concurrency`` is not positive.
-    TrustStoreError
-        If there are no CA certificates to validate against.
     """
     if at.utcoffset() is None:
         raise ValueError("at must be timezone-aware")
@@ -402,24 +517,33 @@ def probe_tls(
     if concurrency <= 0:
         raise ValueError("concurrency must be positive")
     distinct = list(dict.fromkeys(targets))
-    contexts = _build_contexts(ca_file)
+    contexts = _Contexts(
+        validating=trust_store.context,
+        inspecting=_unverified_context(ssl.TLSVersion.MAXIMUM_SUPPORTED),
+        tls_1_2_only=_unverified_context(ssl.TLSVersion.TLSv1_2),
+    )
     with ThreadPoolExecutor(max_workers=concurrency) as executor:
         probes = executor.map(lambda target: _probe(target, contexts, at, timeout), distinct)
-        return dict(zip(distinct, probes, strict=True))
+        return TlsReport(
+            trust_store=trust_store.description,
+            timeout=timeout,
+            reference_time=at,
+            probes=dict(zip(distinct, probes, strict=True)),
+        )
 
 
-def _build_contexts(ca_file: Path | None) -> _Contexts:
-    """Create the client contexts and load the trust store.
+def load_trust_store(ca_file: Path | None = None) -> TrustStore:
+    """Load the CAs to validate certificates against.
 
     Parameters
     ----------
-    ca_file : pathlib.Path or None
-        PEM file with the CAs to trust, or ``None`` for the default trust store.
+    ca_file : pathlib.Path or None, default None
+        PEM file with the only CAs to trust, or ``None`` for OpenSSL's default trust store.
 
     Returns
     -------
-    _Contexts
-        The contexts for one run.
+    TrustStore
+        The trust store.
 
     Raises
     ------
@@ -429,19 +553,12 @@ def _build_contexts(ca_file: Path | None) -> _Contexts:
     validating = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     validating.minimum_version = ssl.TLSVersion.TLSv1_2
     if ca_file is None:
-        trust_store = _load_default_trust_store(validating)
-    else:
-        try:
-            validating.load_verify_locations(cafile=ca_file)
-        except OSError as error:
-            raise TrustStoreError(f"cannot load CA certificates from {ca_file}: {error}") from error
-        trust_store = str(ca_file)
-    return _Contexts(
-        validating=validating,
-        inspecting=_unverified_context(ssl.TLSVersion.MAXIMUM_SUPPORTED),
-        tls_1_2_only=_unverified_context(ssl.TLSVersion.TLSv1_2),
-        trust_store=trust_store,
-    )
+        return TrustStore(_load_default_trust_store(validating), validating)
+    try:
+        validating.load_verify_locations(cafile=ca_file)
+    except OSError as error:
+        raise TrustStoreError(f"cannot load CA certificates from {ca_file}: {error}") from error
+    return TrustStore(str(ca_file), validating)
 
 
 def _load_default_trust_store(context: ssl.SSLContext) -> str:
@@ -562,7 +679,6 @@ def _probe(target: ProbeTarget, contexts: _Contexts, at: datetime, timeout: floa
         tls_1_2_detail=tls_1_2_detail,
         certificate=certificate,
         validation=validation,
-        trust_store=contexts.trust_store,
     )
 
 

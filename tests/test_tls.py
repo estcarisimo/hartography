@@ -17,14 +17,19 @@ from hartography.tls import (
     ProbeTarget,
     ProbeValidation,
     TlsProbe,
+    TlsReport,
+    TrustStore,
     TrustStoreError,
     ValidationFailure,
     days_until_expiry,
+    load_trust_store,
+    probe_targets,
     probe_tls,
 )
 
 NOW = datetime.now(tz=UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
+UNUSED = TrustStore("unused", ssl.create_default_context())
 LOCALHOST = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
 LOCALHOST_SAN = x509.SubjectAlternativeName([x509.DNSName("localhost")])
 
@@ -78,7 +83,8 @@ def probe(
     timeout: float = 5.0,
 ) -> TlsProbe:
     target = ProbeTarget(host, port, ip)
-    return probe_tls([target], at=at, timeout=timeout, ca_file=ca_file)[target]
+    report = probe_tls([target], trust_store=load_trust_store(ca_file), at=at, timeout=timeout)
+    return report.probes[target]
 
 
 @pytest.mark.behaviour
@@ -97,7 +103,6 @@ def test_valid_certificate(ca: Identity, ca_file: Path, tmp_path: Path) -> None:
     assert result.certificate.issuer_organization == "Hartography Tests"
     assert result.certificate.valid_from == NOW - DAY
     assert result.certificate.valid_to == NOW + 7 * DAY
-    assert result.trust_store == str(ca_file)
     assert server.names == ["localhost", "localhost"]
     assert server.connections == 2
 
@@ -368,7 +373,9 @@ def test_repeated_targets_are_probed_once_and_keep_their_order(
     with serve_tls(leaf(ca).write(tmp_path / "leaf.pem")) as server:
         first = ProbeTarget("localhost.", server.port, "127.0.0.1")
         second = ProbeTarget("other.test", server.port, "127.0.0.1")
-        results = probe_tls([first, second, first], at=NOW, ca_file=ca_file)
+        results = probe_tls(
+            [first, second, first], trust_store=load_trust_store(ca_file), at=NOW
+        ).probes
     assert list(results) == [first, second]
     assert [result.validation and result.validation.valid for result in results.values()] == [
         True,
@@ -386,7 +393,13 @@ def test_concurrency_limits_simultaneous_targets(
         port = silent.getsockname()[1]
         targets = [ProbeTarget(f"h{number}.test", port, "127.0.0.1") for number in range(4)]
         started = time.monotonic()
-        probe_tls(targets, at=NOW, timeout=0.5, concurrency=concurrency, ca_file=ca_file)
+        probe_tls(
+            targets,
+            trust_store=load_trust_store(ca_file),
+            at=NOW,
+            timeout=0.5,
+            concurrency=concurrency,
+        )
         elapsed = time.monotonic() - started
     assert (elapsed < 2) is parallel
 
@@ -418,10 +431,11 @@ def test_default_trust_store_follows_openssl_settings(
     monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "missing"))
     with serve_tls(leaf(ca).write(tmp_path / "leaf.pem")) as server:
         target = ProbeTarget("localhost", server.port, "127.0.0.1")
-        result = probe_tls([target], at=NOW)[target]
+        report = probe_tls([target], trust_store=load_trust_store(), at=NOW)
+    result = report.probes[target]
     assert result.validation is not None
     assert result.validation.valid is True
-    assert result.trust_store == f"OpenSSL default ({ca_file})"
+    assert report.trust_store == f"OpenSSL default ({ca_file})"
 
 
 @pytest.mark.behaviour
@@ -433,7 +447,7 @@ def test_empty_default_trust_store_is_an_error(
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
     monkeypatch.setenv("SSL_CERT_DIR", str(empty))
     with pytest.raises(TrustStoreError, match="ca-certificates"):
-        probe_tls([], at=NOW)
+        load_trust_store()
 
 
 @pytest.mark.parametrize("content", [None, "not a certificate"])
@@ -443,15 +457,15 @@ def test_unusable_ca_file_is_an_error(content: str | None, tmp_path: Path) -> No
     if content is not None:
         path.write_text(content, encoding="utf-8")
     with pytest.raises(TrustStoreError, match="bad.pem"):
-        probe_tls([], at=NOW, ca_file=path)
+        load_trust_store(path)
 
 
 @pytest.mark.parametrize(
     "call",
     [
-        lambda: probe_tls([], at=datetime(2026, 1, 1)),
-        lambda: probe_tls([], at=NOW, timeout=0),
-        lambda: probe_tls([], at=NOW, concurrency=0),
+        lambda: probe_tls([], trust_store=UNUSED, at=datetime(2026, 1, 1)),
+        lambda: probe_tls([], trust_store=UNUSED, at=NOW, timeout=0),
+        lambda: probe_tls([], trust_store=UNUSED, at=NOW, concurrency=0),
         lambda: days_until_expiry(datetime(2026, 1, 1), NOW),
         lambda: ProbeTarget(""),
         lambda: ProbeTarget(".example.com"),
@@ -462,3 +476,57 @@ def test_unusable_ca_file_is_an_error(content: str | None, tmp_path: Path) -> No
 def test_invalid_arguments(call: Callable[[], object]) -> None:
     with pytest.raises(ValueError):
         call()
+
+
+def entry(url: str, ip: str | None = None, failure: str | None = None) -> dict[str, object]:
+    response: dict[str, object] = {"status": -1 if ip is None else 200}
+    if failure is not None:
+        response["_failureText"] = failure
+    record: dict[str, object] = {"request": {"url": url}, "response": response}
+    return record if ip is None else record | {"serverIPAddress": ip}
+
+
+@pytest.mark.behaviour
+def test_targets_are_the_https_servers_chromium_reached() -> None:
+    entries = [
+        entry("http://plain.test/", "192.0.2.1"),
+        entry("data:,x"),
+        entry("https://a.test/1", "192.0.2.2"),
+        entry("https://a.test/2", "192.0.2.3"),
+        entry("https://a.test:8443/", "[2001:db8::1]"),
+        entry("https://expired.test/", failure="net::ERR_CERT_DATE_INVALID"),
+        entry("https://old.test/", failure="net::ERR_SSL_VERSION_OR_CIPHER_MISMATCH"),
+        entry("https://blocked.test/", failure="net::ERR_BLOCKED_BY_CLIENT"),
+        entry("https://unresolved.test/", failure="net::ERR_NAME_NOT_RESOLVED"),
+        entry("https://pending.test/"),
+        entry("https://later.test/", failure="net::ERR_SSL_PROTOCOL_ERROR"),
+        entry("https://later.test/", "192.0.2.4"),
+    ]
+    assert probe_targets(entries) == [
+        ProbeTarget("a.test", 443, "192.0.2.2"),
+        ProbeTarget("a.test", 8443, "2001:db8::1"),
+        ProbeTarget("expired.test", 443, None),
+        ProbeTarget("old.test", 443, None),
+        ProbeTarget("later.test", 443, "192.0.2.4"),
+    ]
+
+
+@pytest.mark.behaviour
+def test_report_record(ca: Identity, ca_file: Path, tmp_path: Path) -> None:
+    with serve_tls(leaf(ca).write(tmp_path / "leaf.pem")) as server, socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        ports = [server.port, unused.getsockname()[1]]
+        targets = [
+            *(ProbeTarget("localhost", port, "127.0.0.1") for port in ports),
+            ProbeTarget("other.test", server.port, "127.0.0.1"),
+        ]
+        report: TlsReport = probe_tls(targets, trust_store=load_trust_store(ca_file), at=NOW)
+    assert report.to_record() == {
+        "source": "hartography-handshake",
+        "trust_store": str(ca_file),
+        "timeout": 5.0,
+        "reference_time": NOW.isoformat(),
+        "outcomes": {"completed": 2, "connection_refused": 1},
+    }
+    assert [probe.port for probe in report.for_host("localhost")] == ports
+    assert report.for_host("absent.test") == []
