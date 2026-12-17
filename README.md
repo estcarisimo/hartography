@@ -455,7 +455,8 @@ Summary: /out/www.argentina.gob.ar.summary.json
 The system's resolver in this run filters advertising names: it answered `0.0.0.0` for the last two
 hosts, so Chromium could not load them, while the public resolvers returned Google's addresses.
 `storage.googleapis.com` shows why DNS and hosting are kept apart: Chromium was served by
-`104.154.125.27`, and the lookup made later returned other addresses.
+`104.154.125.27`, which the system's resolver returned among its eight addresses and none of the
+three public resolvers returned at all.
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
 protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.
