@@ -22,6 +22,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture` looks up the AS number and organization of every server IP address, with
+  `originet` on CAIDA's prefix-to-AS snapshots and with CAIDA's AS2Org, and prints the share of
+  requests and bytes per organization. Each request is attributed by the address that answered
+  it; addresses without a covering prefix, AS numbers without an organization and prefixes
+  announced by several organizations are reported as such, never guessed. AS names and the
+  country where each organization is registered (not where its servers are) are shown too. The
+  summary JSON gains `routing` (the snapshots used), `organizations` and, per host, `addresses`.
+  The data is downloaded once, before the page is loaded. If CAIDA cannot be reached, the newest
+  cached data is used, with a warning and `update_check: failed` in the summary; with no cached
+  data the command stops. Options `--no-routing`, `--routing-date`, `--routing-offline` and
+  `--cache-dir` (also `HARTOGRAPHY_CACHE_DIR`).
+- The container image keeps routing data in `/cache`, writable by any user.
 - README rewritten in the house style: installation with uv or pip, an options table, output
   files, development sections, a project documentation table, a BibTeX citation and related
   resources.

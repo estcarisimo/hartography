@@ -4,8 +4,8 @@ import datetime as dt
 import functools
 import ssl
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -121,6 +121,41 @@ def write_certificates(directory: Path) -> tuple[Path, Path]:
         )
     )
     return chain, key
+
+
+class TruncatingHandler(QuietHandler):
+    """Announces more bytes than it sends."""
+
+    def do_GET(self) -> None:
+        """Send the start of a body and close the connection."""
+        self.send_response(200)
+        self.send_header("Content-Length", "1000")
+        self.end_headers()
+        self.wfile.write(b"cut short")
+
+
+def serve_directory(root: Path) -> AbstractContextManager[str]:
+    """Serve the files in ``root`` over HTTP on 127.0.0.1 and yield the base URL."""
+    return _serve_http(functools.partial(QuietHandler, directory=str(root)))
+
+
+def serve_truncated() -> AbstractContextManager[str]:
+    """Answer every request on 127.0.0.1 with a body shorter than announced."""
+    return _serve_http(TruncatingHandler)
+
+
+@contextmanager
+def _serve_http(handler: Callable[..., SimpleHTTPRequestHandler]) -> Iterator[str]:
+    """Run an HTTP server on 127.0.0.1 and yield its base URL."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 @contextmanager

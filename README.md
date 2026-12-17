@@ -17,9 +17,9 @@ papers came from the original tools, not from this package.
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: pre-alpha.** Capture works: the HAR, the server IP of every request and the
-> TLS certificate of every HTTPS host. AS numbers and names, DNS and the report are not
-> implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
+> AS number and organization, and the TLS certificate of every HTTPS host. DNS and the report
+> are not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -31,6 +31,9 @@ papers came from the original tools, not from this package.
 - 🧾 **Per-Host Summary**: requests, failed requests, bytes, server IPs, TLS protocol (a TLS
   version, or QUIC for HTTP/3) and certificate issuer per host, as a table on the terminal and
   as JSON next to the HAR. Requests that never got a response count as failed only.
+- 🏢 **Organizations**: the AS number and organization behind every server IP, and the share of
+  requests and bytes each organization served, from CAIDA's prefix-to-AS and AS2Org datasets.
+  The summary names the snapshots used.
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
@@ -39,8 +42,9 @@ papers came from the original tools, not from this package.
   the sandbox cannot start, the capture fails instead of running without it.
 - 🩺 **Doctor Command**: `hartography doctor` launches headless Chromium and prints its version
   and executable, so a new host can be checked in one command.
-- 🔒 **No Telemetry**: Hartography adds no telemetry of its own; it loads only the page you ask
-  for and whatever that page itself requests.
+- 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads the page you ask for and
+  whatever that page itself requests, and downloads public routing data from CAIDA; addresses
+  are looked up locally and are not sent anywhere.
 
 ## 🚀 Quick Start
 
@@ -108,6 +112,15 @@ uv run hartography capture https://www.example.com/ -o out --settle 5 --timeout 
 # Overwrite an earlier capture of the same host
 uv run hartography capture example.com -o out --force
 
+# Do not look up AS numbers and organizations; nothing is downloaded from CAIDA
+uv run hartography capture example.com -o out --force --no-routing
+
+# Use CAIDA's newest snapshots on or before a day
+uv run hartography capture example.com -o out --force --routing-date 2026-11-30
+
+# Use only routing data that an earlier run downloaded
+uv run hartography capture example.com -o out --force --routing-offline
+
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
 ```
@@ -119,10 +132,62 @@ uv run hartography -v capture example.com -o out
 | `--settle` | 2 | Seconds to keep recording after the load event |
 | `--ignore-https-errors` | off | Load a page whose certificate Chromium rejects |
 | `--force` | off | Overwrite an earlier capture of the same host |
+| `--no-routing` | off | Do not look up AS numbers and organizations |
+| `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
+| `--routing-offline` | off | Use only routing data that is already cached |
+| `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
 TLS details still show who signed the certificate.
+
+### AS Numbers and Organizations
+
+Each address that answered a request, as Chromium recorded it in the HAR, is matched to its
+longest covering prefix with [originet](https://estcarisimo.github.io/originet/) and CAIDA's
+prefix-to-AS snapshots. Each AS number is then mapped to an organization with CAIDA's AS2Org.
+No name is resolved again.
+
+Requests and bytes are attributed **per request, by the address that answered it**. A host served
+from several ASes is split among them and has no "main" organization; the host table shows the
+first one and how many more there are (`+1`). Every request that got a response counts in exactly
+one row of the organization table, so the shares add up to 100 % (before rounding):
+
+| `attribution` in the summary | When | Row in the table |
+| --- | --- | --- |
+| `organization` | All origin ASes of the prefix belong to one organization | Its name |
+| `multiple_organizations` | The origin ASes belong to different organizations | All the names, joined with `/` |
+| `unknown_organization` | AS2Org names no organization for some origin AS | `unknown (AS without organization)` |
+| `no_prefix` | No prefix in the snapshot covers the address | `unknown (no covering prefix)` |
+| `no_address` | The HAR has no server address for the request | `unknown (no server address)` |
+
+A prefix that several ASes announce keeps CAIDA's notation (`64498_64499`, or `64496,64497` for an
+AS set). CAIDA does not rank those ASes, so Hartography does not pick one. Organizations are told
+apart by their AS2Org identifier, not by name: two that share a name stay in separate rows and
+show the identifier.
+
+`REGISTERED IN` (`registration_country` in the summary) is the country that AS2Org gives for the
+organization, from its registration or inferred by CAIDA from its address. **It is not where the
+servers are.** A `?` means that AS2Org has no country for it. AS names also come from AS2Org, which
+has none for LACNIC.
+
+Snapshots are downloaded once (about 10 MB), before the page is loaded, and then read from the
+cache. After six hours the lists of available snapshots are checked again:
+
+- **CAIDA cannot be reached and there is cached data**: the newest cached snapshots are used. A
+  warning says so, the `Routing:` line too, and `update_check` in the summary is `failed` (`ok`
+  after a normal check, `skipped` with `--routing-offline`). The snapshots' dates are recorded as
+  always.
+- **There is no usable data at all**: the command exits with code 1 without loading the page.
+  `--no-routing` captures without it.
+
+Some AS2Org releases lack a whole registry: those of July and August 2026 have no organization for
+any LACNIC AS number. Hartography warns when a release has none for at least half of a registry's
+AS numbers and records it under `incomplete_registries`.
+
+CAIDA has published AS2Org in the format Hartography reads every month since September 2024, and less
+often before, with no release between January 2016 and July 2020. With `--routing-date`, Hartography
+warns when the newest release on or before that day is more than 120 days older than the day.
 
 ### Output Files
 
@@ -131,8 +196,11 @@ TLS details still show who signed the certificate.
   `Proxy-Authorization` headers are removed. Other headers, sizes, server IPs and TLS details
   are kept. URLs are kept whole and so are custom headers, so a token that a site puts in a
   query string or in a header such as `X-Api-Key` is still there: look before you share it.
-- `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs
-  and TLS details. Fields the browser did not report are `null`.
+- `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs,
+  TLS details and, under `addresses`, the prefix, origin ASes and organizations of each IP.
+  `organizations` has the requests, bytes and shares (fractions from 0 to 1) per organization, and
+  `routing` the snapshots used, with their dates and URLs, and `update_check`. Fields the browser did not report are
+  `null`, and so are the routing fields with `--no-routing`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -181,12 +249,16 @@ docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
   hartography doctor
 
-# Capture into ./out on the host
+# Capture into ./out on the host, and keep CAIDA's routing data in a volume
 mkdir -p out
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
-  --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
+  --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
   hartography capture example.com
 ```
+
+The image keeps routing data in `/cache`, which any user can write to. Without the volume each
+run downloads it again. The cached files belong to the user who downloaded them, so use one volume
+per `--user`.
 
 Run these from the clone: Docker reads the seccomp profile from the host. Without it Chromium
 cannot start its sandbox and the command fails. The image runs as the non-root `pwuser` from the
@@ -202,7 +274,9 @@ src/hartography/
 ├── browser.py      # launches headless, sandboxed Chromium through Playwright
 ├── capture.py      # loads a page and saves its sanitized HAR
 ├── har.py          # reads a HAR, sanitizes it and summarizes it per host
-├── summary.py      # summary JSON and the terminal table
+├── as2org.py       # AS → organization: downloads, caches and reads CAIDA AS2Org
+├── routing.py      # IP → AS with originet, and the share of each organization
+├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
 
@@ -261,26 +335,42 @@ $ uv run hartography --version
 hartography 0.1.0.dev0
 ```
 
-A capture of example.com from the container in CI (GitHub Actions run 49939296580,
-December 17, 2026 UTC):
+A capture of www.argentina.gob.ar from the container (December 17, 2026, 00:31 UTC):
 
 ```console
 $ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
-    --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
-    hartography:ci capture example.com
-https://example.com/ -> https://example.com/
-chromium 160.0.8195.19, 1 host, 2 requests, 0 failed, 2145 bytes
+    --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
+    hartography capture www.argentina.gob.ar
+https://www.argentina.gob.ar/ -> https://www.argentina.gob.ar/
+chromium 160.0.8195.19, 11 hosts, 80 requests, 5 failed, 1814974 bytes
 
-HOST         IPS             REQUESTS  FAILED  BYTES  TLS   ISSUER
-example.com  172.66.147.243         2       0   2145  QUIC  Cloudflare TLS Issuing ECC CA 3
+HOST                           IPS              AS        ORGANIZATION      REQUESTS  FAILED   BYTES  TLS      ISSUER
+www.argentina.gob.ar           172.67.75.35     AS13335   Cloudflare, Inc.        56       0  777516  TLS 1.3  YE1
+www.googletagmanager.com       142.251.157.11   AS15169   Google LLC               2       0  382706  TLS 1.3  WR2
+static.botmaker.com            143.244.60.197   AS60068   Datacamp Limited         5       0  354645  TLS 1.3  YE2
+fonts.gstatic.com              172.217.72.94    AS15169   Google LLC               4       0  105805  QUIC     WR2
+storage.googleapis.com         142.250.114.207  AS15169   Google LLC               1       0   97083  TLS 1.3  WR2
+cdnjs.cloudflare.com           104.17.25.14     AS13335   Cloudflare, Inc.         3       0   85141  QUIC     WE1
+fonts.googleapis.com           142.250.115.95   AS15169   Google LLC               6       0    9723  TLS 1.3  WR2
+go.botmaker.com                35.190.124.183   AS396982  Google LLC               2       0    2335  TLS 1.3  Sectigo Public Server Authentication CA DV R36
+www.google.com                 142.251.151.119  AS15169   Google LLC               1       0      20  QUIC     WR2
+pagead2.googlesyndication.com  -                -         -                        0       4       0  -        -
+www.google-analytics.com       -                -         -                        0       1       0  -        -
 
-HAR:     /out/example.com.har
-Summary: /out/example.com.summary.json
+ORGANIZATION               REGISTERED IN  AS                              REQUESTS  REQ %   BYTES  BYTES %
+Cloudflare, Inc.           US             AS13335 CLOUDFLARENET                 59   73.8  862657     47.5
+Google LLC [GOGL-ARIN]     US             AS15169 GOOGLE                        14   17.5  595337     32.8
+Datacamp Limited           GB             AS60068 CDN77                          5    6.2  354645     19.5
+Google LLC [GOOGL-2-ARIN]  US             AS396982 GOOGLE-CLOUD-PLATFORM         2    2.5    2335      0.1
+
+Routing: CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-15; CAIDA AS2Org 2026-12-01
+HAR:     /out/www.argentina.gob.ar.har
+Summary: /out/www.argentina.gob.ar.summary.json
 ```
 
 `QUIC` in the TLS column means the response came over HTTP/3: Chromium reports the connection's
-protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version. Other
-CI runs against the same site showed `TLS 1.3`: Chromium does not use HTTP/3 on every run.
+protocol, and for HTTP/3 that is QUIC (which carries TLS 1.3) rather than a TLS version.
+Chromium does not use HTTP/3 on every run, so the same host can show `TLS 1.3` in another.
 
 ## 🤝 Contributing
 
@@ -352,6 +442,9 @@ Hartography is released under the [MIT License](LICENSE).
 ## 🔗 Related Resources
 
 - [Playwright for Python: recording a HAR with `new_context`](https://playwright.dev/python/docs/api/class-browser#browser-new-context-option-record-har-path)
+- [originet](https://estcarisimo.github.io/originet/): IP-to-AS lookups on CAIDA's prefix-to-AS snapshots
+- [CAIDA Routeviews Prefix to AS mappings](https://www.caida.org/catalog/datasets/routeviews-prefix2as/)
+- [CAIDA AS Organizations](https://www.caida.org/catalog/datasets/as-organizations/)
 - [HTTP Archive (HAR) format, W3C draft](https://w3c.github.io/web-performance/specs/HAR/Overview.html)
 - [Who Hosts the Government? Exploring the Infrastructure of Digital Public Services](https://pulse.internetsociety.org/en/blog/who-hosts-the-government-exploring-the-infrastructure-of-digital-public-services/) (Internet Society Pulse)
 
@@ -371,3 +464,15 @@ The measurements this tool will report follow our work on government web hosting
   **Link**: https://doi.org/10.1007/978-3-032-18268-5_4
 
 Captures run on [Playwright](https://playwright.dev/python/) and Chromium.
+
+AS numbers and organizations come from two CAIDA datasets, used under CAIDA's
+[Acceptable Use Agreement](https://www.caida.org/about/legal/aua/public_aua/). It asks
+publications that use the data to cite it and to be
+[reported to CAIDA](https://www.caida.org/catalog/datasets/publications/report-publication).
+The data itself is not part of this repository or of the container image:
+
+- Routeviews Prefix to AS mappings Dataset for IPv4 and IPv6, `<dates used>`,
+  https://www.caida.org/catalog/datasets/routeviews-prefix2as/
+- The CAIDA AS Organizations Dataset, `<date range used>`,
+  https://www.caida.org/catalog/datasets/as-organizations,
+  doi:10.21986/CAIDA.DATA.AS-TO-ORG-MAPPING

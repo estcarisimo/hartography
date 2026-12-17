@@ -3,7 +3,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,7 @@ from fakes import FakeBrowser, FakeContext, fake_playwright
 from typer.testing import CliRunner
 
 from hartography import __version__
+from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserInfo, BrowserUnavailableError
 from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
@@ -288,3 +289,111 @@ def test_help_leaves_out_the_docstring_sections(command: list[str]) -> None:
     assert result.exit_code == 0
     assert "Parameters" not in result.stdout
     assert "Raises" not in result.stdout
+
+
+@pytest.mark.behaviour
+def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[3].split()[:4] == ["HOST", "IPS", "AS", "ORGANIZATION"]
+    assert lines[7].split()[0] == "ORGANIZATION"
+    assert lines[8].split() == [
+        "Organización",
+        "de",
+        "Ejemplo",
+        "?",
+        "AS64498",
+        "EXAMPLE-ORG",
+        "+1",
+        "1",
+        "50.0",
+        "3400",
+        "73.9",
+    ]
+    assert lines[-3].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert [row["transfer_bytes"] for row in summary["organizations"]] == [3400, 1200]
+    assert summary["routing"]["as_to_organization"]["date"] == "2026-12-01"
+
+
+@pytest.mark.behaviour
+def test_capture_without_routing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise AssertionError("routing data was loaded")
+
+    monkeypatch.setattr("hartography.cli.load_routing", fail)
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    result = runner.invoke(
+        app, ["capture", "www.example.test", "-o", str(tmp_path), "--no-routing"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "ORGANIZATION" not in result.stdout
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert (summary["routing"], summary["organizations"]) == (None, None)
+
+
+@pytest.mark.behaviour
+def test_capture_stops_before_the_page_when_routing_data_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def unavailable(*_: object, **__: object) -> None:
+        raise RoutingDataError("could not download https://caida.test/")
+
+    def never(*_: object, **__: object) -> None:
+        raise AssertionError("the page was loaded")
+
+    monkeypatch.setattr("hartography.cli.load_routing", unavailable)
+    monkeypatch.setattr("hartography.cli.capture", never)
+    (tmp_path / "www.example.test.har").write_text("old har")
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), "--force"])
+    assert result.exit_code == 1
+    assert "could not download https://caida.test/" in result.stderr
+    assert "--no-routing" in result.stderr
+    assert (tmp_path / "www.example.test.har").read_text() == "old har"
+
+
+@pytest.mark.behaviour
+def test_capture_passes_the_routing_options_through(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[object, dict[str, object]]] = []
+
+    def stop(cache_dir: Path, **options: object) -> None:
+        calls.append((cache_dir, options))
+        raise RoutingDataError("stop")
+
+    monkeypatch.setattr("hartography.cli.load_routing", stop)
+    monkeypatch.setenv("HARTOGRAPHY_CACHE_DIR", str(tmp_path / "from-env"))
+    base = ["capture", "www.example.test", "-o", str(tmp_path)]
+    runner.invoke(app, base)
+    runner.invoke(
+        app,
+        [
+            *base,
+            "--cache-dir",
+            str(tmp_path / "given"),
+            "--routing-date",
+            "2026-11-30",
+            "--routing-offline",
+        ],
+    )
+    monkeypatch.delenv("HARTOGRAPHY_CACHE_DIR")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    runner.invoke(app, base)
+    assert calls == [
+        (tmp_path / "from-env", {"day": None, "offline": False}),
+        (tmp_path / "given", {"day": date(2026, 11, 30), "offline": True}),
+        (tmp_path / "xdg" / "hartography", {"day": None, "offline": False}),
+    ]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("extra", [["--routing-date", "2026-11-30"], ["--routing-offline"]])
+def test_capture_rejects_routing_options_with_no_routing(tmp_path: Path, extra: list[str]) -> None:
+    result = runner.invoke(
+        app, ["capture", "www.example.test", "-o", str(tmp_path), "--no-routing", *extra]
+    )
+    assert result.exit_code == 2
+    assert "--no-routing excludes" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)

@@ -132,11 +132,51 @@ jobs:
         run: |
           docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
             hartography:ci doctor
+      - name: The cache directory is writable for pwuser and for any other user
+        run: |
+          for user in pwuser "$(id -u):$(id -g)"; do
+            docker run --rm --user "$user" --entrypoint sh hartography:ci \
+              -c 'mkdir "$HARTOGRAPHY_CACHE_DIR/as2org" && touch "$HARTOGRAPHY_CACHE_DIR/as2org/x"'
+          done
       - name: The image captures a live page into a mounted directory
         run: |
           mkdir -p capture
           docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
             --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
-            hartography:ci capture example.com
+            hartography:ci capture example.com --no-routing
           test -s capture/example.com.har
           python3 -m json.tool capture/example.com.summary.json
+      - name: The image looks up organizations with CAIDA's data, then again offline
+        run: |
+          mkdir -p routing
+          run() {
+            docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+              --user "$(id -u):$(id -g)" -v "$PWD/routing:/out" -v hartography-cache:/cache \
+              hartography:ci capture example.com --force "$@"
+          }
+          check() {
+            python3 - "$1" <<'PY'
+          import json
+          import sys
+
+          summary = json.load(open("routing/example.com.summary.json"))
+          print(json.dumps([summary["routing"], summary["organizations"]], indent=2))
+          assert set(summary["routing"]["update_check"].values()) == {sys.argv[1]}
+          assert summary["organizations"][0]["attribution"] == "organization"
+          PY
+          }
+          if ! run; then
+            for path in as-organizations/ \
+              routing/routeviews-prefix2as/pfx2as-creation.log \
+              routing/routeviews6-prefix2as/pfx2as-creation.log; do
+              if ! curl -fsS --max-time 60 -o /dev/null "https://publicdata.caida.org/datasets/$path"; then
+                echo "::warning::CAIDA is not reachable, so the routing lookup was not tested"
+                exit 0
+              fi
+            done
+            echo "::error::the routing lookup failed although CAIDA is reachable"
+            exit 1
+          fi
+          check ok
+          run --routing-offline
+          check skipped

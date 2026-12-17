@@ -16,7 +16,10 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable \
     && mkdir /out \
-    && chown pwuser:pwuser /out
+    && chown pwuser:pwuser /out \
+    && mkdir -m 1777 /cache
+
+ENV HARTOGRAPHY_CACHE_DIR=/cache
 
 ENV HOME=/tmp
 USER pwuser
