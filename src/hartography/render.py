@@ -6,7 +6,7 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from playwright.sync_api import Error, sync_playwright
 
 from hartography.browser import launch_chromium
-from hartography.report import Report, ReportError, count, percent, size
+from hartography.report import MALFORMED, Report, ReportError, count, percent, size
 
 TEMPLATE = "report.html"
 UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"})
@@ -76,6 +76,11 @@ def render_html(report: Report) -> str:
     -------
     str
         The document.
+
+    Raises
+    ------
+    ReportError
+        If a value of the summary does not have the type it should.
     """
     environment = Environment(
         loader=PackageLoader("hartography"),
@@ -86,7 +91,11 @@ def render_html(report: Report) -> str:
         lstrip_blocks=True,
     )
     environment.filters.update(count=count, percent=percent, short=short, size=size)
-    return environment.get_template(TEMPLATE).render(report=report)
+    template = environment.get_template(TEMPLATE)
+    try:
+        return template.render(report=report)
+    except MALFORMED as error:
+        raise ReportError(f"{report.source} has a malformed value: {error!r}") from error
 
 
 def print_pdf(html: str) -> bytes:

@@ -22,7 +22,8 @@ the summary, or in `--output-dir`. Everything in the report comes from the
 2. **Shares of bytes and requests** per [organization](attribution.md), per
    [provider and per control category](providers-and-control.md). Each table adds up to the whole
    page and always has a row for what is unknown. `Top three's bytes` is the share of the three
-   organizations with the most bytes.
+   organizations with the most bytes. Organizations that originate the same prefix share one row,
+   which counts as one.
 3. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another
    provider than their address does.
 4. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
@@ -48,8 +49,8 @@ and names the summary file that has them:
 | Hosts | 10: the page's own host, then the ones with the most bytes |
 | Conflicts, DNS zones, CNAMEs, certificate problems | 5 each |
 
-Long names are cut in the middle with `…`. A capture with up to about ten hosts fits on one A4 page. One that
-fills every list, or has very long names, takes two.
+Long names are cut in the middle with `…`. An ordinary capture fits on one A4 page. One that
+fills most of the lists, or has very long names, takes two.
 
 ## Before you share it
 
@@ -61,6 +62,8 @@ includes internal names. It leaves out:
   by IP address as `another resolver`. The report does not say which resolver gave which answer.
 - Your IP address. Hartography does not look it up.
 
+The path of the URL stays. Check it, because some sites put tokens there.
+
 The [summary](output.md) and the HAR do hold the first two.
 
 ## How it is made
@@ -71,7 +74,7 @@ The [summary](output.md) and the HAR do hold the first two.
   characters or ones that change the direction of the text are spelled out, such as `\u202e`.
 - The PDF is printed by the same [sandboxed Chromium](chromium-sandbox.md) that captures pages, offline
   and with scripts off.
-- If either file cannot be made, neither is written. With `capture --report`, the HAR and the summary
+- If either file cannot be made or written, neither is. With `capture --report`, the HAR and the summary
   stay.
 - `capture --force` without `--report` leaves an earlier report as it was. The capture time at its top
   says which capture it describes.

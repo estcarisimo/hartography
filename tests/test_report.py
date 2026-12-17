@@ -344,8 +344,17 @@ def test_a_summary_without_a_newer_field_is_rejected(tmp_path: Path) -> None:
     del summary["page_status"]
     path = tmp_path / SOURCE
     path.write_text(json.dumps(summary))
-    with pytest.raises(ReportError, match="page_status.*capture the page again"):
+    with pytest.raises(
+        ReportError, match="page_status.* An earlier version .*capture the page again"
+    ):
         load_report(path)
+
+
+@pytest.mark.behaviour
+def test_a_time_without_an_offset_is_rejected(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path) | {"captured_at": "2026-12-17T17:30:00"}
+    with pytest.raises(ValueError, match="has no offset from UTC"):
+        build_report(summary, SOURCE)
 
 
 @pytest.mark.behaviour

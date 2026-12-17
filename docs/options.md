@@ -121,7 +121,7 @@ uv run hartography report out/example.com.summary.json --force
   - The system has no [DNS resolver](dns.md#failures-and-limits).
   - The [trust store](tls.md#trust-store) for the TLS probes is empty.
   - The summary given to `report` cannot be read, or its `schema` is not supported.
-  - Chromium could not print the report. With `capture --report`, the HAR and the summary are kept.
+  - Chromium could not print the report, or its files could not be written. With `capture --report`, the HAR and the summary are kept.
 - **2**: the URL or an option is not valid, or the summary file does not exist.
 
 The page is not loaded if an earlier file, the routing data, the resolver or the trust store is the

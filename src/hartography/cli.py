@@ -1,9 +1,12 @@
 """Command-line interface."""
 
+import errno
 import logging
-from collections.abc import Iterable
+import os
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -507,7 +510,8 @@ def _refuse_to_overwrite(paths: Iterable[Path], *, force: bool) -> None:
 def _write_report(summary_path: Path, paths: tuple[Path, Path]) -> None:
     """Make the report of a summary and print where it is, or exit with the reason.
 
-    Neither file is written unless both could be made.
+    Neither file is written unless both could be made. They are written to a temporary directory
+    first, so a failed write leaves no half of a report.
 
     Parameters
     ----------
@@ -519,7 +523,8 @@ def _write_report(summary_path: Path, paths: tuple[Path, Path]) -> None:
     Raises
     ------
     typer.Exit
-        With code 1 when the summary cannot be used or Chromium cannot print the PDF.
+        With code 1 when the summary cannot be used, Chromium cannot print the PDF or the files
+        cannot be written.
     """
     html_path, pdf_path = paths
     try:
@@ -528,11 +533,38 @@ def _write_report(summary_path: Path, paths: tuple[Path, Path]) -> None:
     except (BrowserUnavailableError, ReportError) as error:
         typer.echo(f"No report was written. {error}", err=True)
         raise typer.Exit(code=1) from error
-    html_path.parent.mkdir(parents=True, exist_ok=True)
-    html_path.write_text(html, encoding="utf-8")
-    pdf_path.write_bytes(pdf)
+    try:
+        _write_together({html_path: html.encode(), pdf_path: pdf})
+    except OSError as error:
+        typer.echo(f"No report was written. {error}", err=True)
+        raise typer.Exit(code=1) from error
     typer.echo(f"Report:  {html_path}")
     typer.echo(f"PDF:     {pdf_path}")
+
+
+def _write_together(files: Mapping[Path, bytes]) -> None:
+    """Write several files of one directory, or none of them.
+
+    Parameters
+    ----------
+    files : Mapping of pathlib.Path to bytes
+        What to write. Files that exist are replaced.
+
+    Raises
+    ------
+    OSError
+        If the directory cannot be written to, or one of the paths is a directory.
+    """
+    directory = next(iter(files)).parent
+    directory.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        if path.is_dir():
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), str(path))
+    with TemporaryDirectory(dir=directory, prefix=".report-") as temporary:
+        for path, content in files.items():
+            (Path(temporary) / path.name).write_bytes(content)
+        for path in files:
+            (Path(temporary) / path.name).replace(path)
 
 
 def _load_routing(

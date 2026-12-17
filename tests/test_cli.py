@@ -835,3 +835,19 @@ def test_report_rejects_an_unsupported_schema_and_a_missing_file(tmp_path: Path)
     assert result.exit_code == 1
     assert "has schema 99" in result.stderr
     assert [path.name for path in tmp_path.iterdir()] == [summary.name]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("blocked", ["report.html", "report.pdf"])
+def test_a_report_that_cannot_be_written_leaves_no_half(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, blocked: str
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    monkeypatch.setattr("hartography.cli.print_pdf", lambda _: b"%PDF-")
+    (tmp_path / f"www.example.test.{blocked}").mkdir()
+    args = ["capture", "www.example.test", "-o", str(tmp_path), "--report", "--force"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1
+    assert "No report was written." in result.stderr
+    assert blocked in result.stderr
+    assert [path.name for path in tmp_path.glob("*report*")] == [f"www.example.test.{blocked}"]

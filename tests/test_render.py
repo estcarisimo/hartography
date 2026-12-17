@@ -271,3 +271,11 @@ def test_a_failed_print_is_reported_and_closes_the_browser(monkeypatch: pytest.M
     with pytest.raises(ReportError, match="could not print the report: out of memory"):
         print_pdf("<p>")
     assert broken.closed
+
+
+@pytest.mark.behaviour
+def test_a_value_of_the_wrong_type_is_reported(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path)
+    summary["organizations"][2]["request_share"] = "x"
+    with pytest.raises(ReportError, match="has a malformed value: ValueError"):
+        render_html(build_report(summary, SOURCE))

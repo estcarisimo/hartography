@@ -27,6 +27,8 @@ MAX_ROWS = 5
 MAX_REASONS = 3
 LEADERS = 3
 
+MALFORMED = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
+
 NAMED_RESOLVERS = ("system", *(resolver.name for resolver in PUBLIC_RESOLVERS))
 OTHER_RESOLVER = "another resolver"
 
@@ -477,10 +479,10 @@ def load_report(path: Path) -> Report:
         )
     try:
         return build_report(summary, path.name)
-    except (ArithmeticError, AttributeError, LookupError, TypeError, ValueError) as error:
+    except MALFORMED as error:
         raise ReportError(
             f"{path} is not a complete summary ({error!r}). An earlier "
-            " version of hartography may have written it: capture the page again."
+            "version of hartography may have written it: capture the page again."
         ) from error
 
 
@@ -517,7 +519,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         url=url,
         final_url=final_url,
         url_shortened=url_cut or final_url_cut,
-        captured_at=datetime.fromisoformat(summary["captured_at"]).astimezone(UTC),
+        captured_at=_utc(summary["captured_at"]),
         page_status=status,
         error_page=error_page,
         browser=summary["browser"],
@@ -629,6 +631,30 @@ def size(number: int) -> str:
     if value >= 99.95:
         return f"{value:,.0f} {unit}"
     return f"{value:.1f} {unit}" if value >= 9.995 else f"{value:.2f} {unit}"
+
+
+def _utc(text: str) -> datetime:
+    """Read a time of the summary.
+
+    Parameters
+    ----------
+    text : str
+        ISO 8601 time with its offset from UTC.
+
+    Returns
+    -------
+    datetime
+        The time in UTC.
+
+    Raises
+    ------
+    ValueError
+        If it is not such a time. One without an offset could be in any time zone.
+    """
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        raise ValueError(f"{text!r} has no offset from UTC")
+    return moment.astimezone(UTC)
 
 
 def _show[Item](items: Iterable[Item], limit: int) -> Shown[Item]:
