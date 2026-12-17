@@ -30,8 +30,10 @@ generic_cctlds = [
     "ad", "ai", "as", "bz", "cc", "cd", "co", "dj", "eu", "fm", "io", "la", "me", "ms",
     "nu", "sc", "sr", "su", "tv", "tk", "ws",
 ]
+other_generic_cctlds_source = "https://en.wikipedia.org/wiki/.{tld}"
+other_generic_cctlds_checked = 2026-12-17
 other_generic_cctlds = [
-    "ac", "ag", "cx", "gg", "im", "ly", "pw", "sh", "st", "to", "vc",
+    "ac", "ag", "gg", "im", "ly", "pw", "sh", "st", "to", "vc",
 ]
 
 [countries.cctld_exceptions]
@@ -263,9 +265,8 @@ checked = 2026-12-17
 provider_kinds = ["cdn"]
 
 [[networks.headers]]
-name = "x-cdn"
-prefix = "Imperva"
-source = "https://www.imperva.com/"
+name = "x-iinfo"
+source = "https://http.dev/x-iinfo"
 
 [[networks]]
 id = "gcore"

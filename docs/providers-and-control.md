@@ -83,10 +83,10 @@ say which one was used and where it came from:
 2. The country-code domain of the page after redirects: `.ar` is Argentina.
 
 Domains such as `.com` name no country. Some country-code domains, such as `.io`, `.ai`, `.co` and
-`.tv`, are used by sites of any country, so Hartography does not derive one from them. These are the
+`.tv`, are used by sites of any country, so Hartography does not derive one from them. The list has the
 domains that [Google treats as generic](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites)
-and a few more that we added without a source, under `other_generic_cctlds`. For all of them the
-country is unknown unless you set it:
+and ten more, such as `.to`, whose Wikipedia pages describe use by sites of other countries. For all of
+them the country is unknown unless you set it:
 
 ```bash
 uv run hartography capture www.gov.co -o out --site-country CO
@@ -104,7 +104,10 @@ shares are not comparable.
 ## The list
 
 Each entry has its AS numbers, its control category, a public source for that category and the day the
-source was read. Each name or header rule has its own source. The holder of every AS was checked in
+source was read. Each name or header rule has its own source, which is the provider's documentation if
+it describes the rule. The `server` values of CDN77, bunny.net and Amazon S3 were seen in the responses
+of the provider's own site, so their source is that site. The source for Imperva's `x-iinfo` is a
+third-party reference. The holder of every AS was checked in
 [RIPEstat](https://stat.ripe.net/) on the same day. The summary records the list's version and SHA-256
 under `rules`.
 
