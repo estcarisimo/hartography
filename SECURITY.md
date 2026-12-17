@@ -13,13 +13,14 @@ Only `main`. There are no releases yet and no maintained older branches.
 ## Reporting a vulnerability
 
 The repository is private, so GitHub's private vulnerability reporting is not available yet.
-Contact the maintainer listed in `.github/CODEOWNERS` through GitHub with the subject
-`[hartography security]`. Include what is affected, how to reproduce it, the impact, and whether
-it is already public. You will get an acknowledgment within 7 days and an assessment within 14.
-Please allow up to 90 days before public disclosure.
+Until it is, open an issue whose title starts with `[hartography security]` and assign it to the
+maintainer listed in `.github/CODEOWNERS`: only people with access to the repository can read it.
+Include what is affected, how to reproduce it, the impact, and whether it is already public. You
+will get an acknowledgment within 7 days and an assessment within 14. Please allow up to 90 days
+before public disclosure.
 
-When the repository becomes public, private vulnerability reporting will be enabled and this
-section will link to it.
+Issues become readable by everyone when the repository becomes public. Private vulnerability
+reporting will be enabled at that point, and this section will link to it instead.
 
 ## What the tool does today
 
@@ -41,9 +42,11 @@ section will link to it.
   checks the repository's visibility and is skipped while it is private. A weekly scheduled run
   is added when the repository goes public, since a scheduled event does not report the
   visibility.
-- To turn on in the repository settings (an owner's step): Dependabot alerts and security
-  updates, secret scanning with push protection, and, when the repository is public, private
-  vulnerability reporting.
+- Dependabot alerts and security updates are enabled (checked with the GitHub API on
+  2026-12-16).
+- Not enabled (checked the same day): secret scanning, and private vulnerability reporting, which
+  GitHub does not offer on a private repository. Turning on both, with push protection, is an
+  owner's step for when the repository becomes public.
 - Container: official Playwright base image pinned by tag and digest, non-root user.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.

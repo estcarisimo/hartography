@@ -36,3 +36,21 @@ references:
     collection-title: "Proceedings of the 2024 ACM Internet Measurement Conference"
     year: 2024
     doi: "10.1145/3646547.3688447"
+  - type: conference-paper
+    title: "En Unión y Libertad: Subnational Strategies for Hosting Government Services"
+    authors:
+      - family-names: Carisimo
+        given-names: Esteban
+      - family-names: Beiró
+        given-names: Mariano G.
+      - family-names: De Angelis Riva
+        given-names: Lukas
+      - family-names: Buzzone
+        given-names: Mauricio
+      - family-names: Bustamante
+        given-names: Fabián E.
+    collection-title: "Passive and Active Measurement"
+    year: 2026
+    start: 73
+    end: 102
+    doi: "10.1007/978-3-032-18268-5_4"

@@ -30,7 +30,8 @@ docker build -t hartography . && docker run --rm --ipc=host hartography doctor
 ## Pull requests
 
 - Branch from `main` (`feat/...`, `fix/...`, `chore/...`); never push to `main` directly. The
-  `protect-main` ruleset requires a pull request with green checks.
+  `protect-main` ruleset requires a pull request with green checks. Never force-push `main`;
+  undo a merged change with a revert pull request.
 - Every PR gets an independent review following `.github/REVIEW.md` and is merged only after
   `VERDICT: APPROVE` on its final commit with CI green. Merges are squash merges; the branch is
   deleted on merge.
