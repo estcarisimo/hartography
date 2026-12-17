@@ -68,6 +68,29 @@ class HostSummary:
     tls: TlsDetails | None
 
 
+@dataclass(frozen=True)
+class AddressSummary:
+    """What one server IP address served while the page loaded.
+
+    Attributes
+    ----------
+    ip : str or None
+        Server IP address in canonical form, or ``None`` for responses whose HAR entry has no
+        server address, such as responses served from the browser cache.
+    hosts : tuple of str
+        Host names the address answered for, sorted.
+    requests : int
+        Number of HTTP(S) requests answered from the address.
+    transfer_bytes : int
+        Bytes received from the address, counted as in :func:`entry_bytes`.
+    """
+
+    ip: str | None
+    hosts: tuple[str, ...]
+    requests: int
+    transfer_bytes: int
+
+
 def load_har(path: Path) -> dict[str, Any]:
     """Read a HAR file.
 
@@ -290,3 +313,64 @@ def summarize(entries: Iterable[Mapping[str, Any]]) -> list[HostSummary]:
         for host, count in requests.items()
     ]
     return sorted(summaries, key=lambda summary: (-summary.transfer_bytes, summary.host))
+
+
+def summarize_addresses(entries: Iterable[Mapping[str, Any]]) -> list[AddressSummary]:
+    """Group the answered HAR entries by server IP address.
+
+    Entries whose URL is not HTTP(S) and entries without a response (see :func:`is_failed`) are
+    skipped, so the requests and bytes here add up to those of :func:`summarize`. Answered
+    entries without a server address are grouped under ``ip=None``.
+
+    Parameters
+    ----------
+    entries : Iterable of Mapping
+        The ``log.entries`` of a HAR document.
+
+    Returns
+    -------
+    list of AddressSummary
+        One summary per address, the most bytes first, then IPv4 before IPv6 in numeric order,
+        with the ``None`` group last among equals.
+    """
+    requests: dict[str | None, int] = {}
+    sizes: dict[str | None, int] = {}
+    hosts: dict[str | None, set[str]] = {}
+    for entry in entries:
+        parts = urlsplit(entry.get("request", {}).get("url", ""))
+        if parts.scheme not in HTTP_SCHEMES or not parts.hostname or is_failed(entry):
+            continue
+        address = server_ip(entry)
+        requests[address] = requests.get(address, 0) + 1
+        sizes[address] = sizes.get(address, 0) + entry_bytes(entry)
+        hosts.setdefault(address, set()).add(parts.hostname)
+    summaries = [
+        AddressSummary(
+            ip=address,
+            hosts=tuple(sorted(hosts[address])),
+            requests=count,
+            transfer_bytes=sizes[address],
+        )
+        for address, count in requests.items()
+    ]
+    return sorted(summaries, key=_address_summary_order)
+
+
+def _address_summary_order(summary: AddressSummary) -> tuple[int, int, int]:
+    """Sort key for :func:`summarize_addresses`.
+
+    Parameters
+    ----------
+    summary : AddressSummary
+        One address.
+
+    Returns
+    -------
+    tuple of int
+        Negative bytes, then the IP version and the address as an integer, with ``None`` after
+        every address.
+    """
+    if summary.ip is None:
+        return -summary.transfer_bytes, 7, 0
+    version, number = _address_order(summary.ip)
+    return -summary.transfer_bytes, version, number

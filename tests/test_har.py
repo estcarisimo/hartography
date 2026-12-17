@@ -6,12 +6,14 @@ from typing import Any
 import pytest
 
 from hartography.har import (
+    AddressSummary,
     TlsDetails,
     entry_bytes,
     is_failed,
     load_har,
     server_ip,
     summarize,
+    summarize_addresses,
     tls_details,
 )
 
@@ -203,3 +205,60 @@ def test_load_har_rejects_other_json(tmp_path: Path, document: object) -> None:
     path.write_text(json.dumps(document))
     with pytest.raises(ValueError, match="not a HAR file"):
         load_har(path)
+
+
+@pytest.mark.math
+def test_summarize_addresses_matches_a_hand_count() -> None:
+    entries = [
+        entry("https://www.example.test/", transfer=1000, ip="192.0.2.10"),
+        entry("https://www.example.test/a.css", transfer=200, ip="192.0.2.10"),
+        entry("https://img.example.test/x.png", transfer=200, ip="192.0.2.10"),
+        entry("https://cdn.example.test/a.js", transfer=5000, ip="[2001:db8::7]"),
+        entry("https://www.example.test/cached.js", transfer=0, body=300),
+        entry("https://ads.example.test/t.js", status=-1, failure="net::ERR_BLOCKED_BY_CLIENT"),
+        entry("data:image/png;base64,AAAA", transfer=10, ip="192.0.2.10"),
+        entry(
+            "https://late.example.test/v.mp4",
+            status=206,
+            failure="net::ERR_ABORTED",
+            transfer=700,
+            ip="198.51.100.9",
+        ),
+    ]
+    assert summarize_addresses(entries) == [
+        AddressSummary("2001:db8::7", ("cdn.example.test",), 1, 5000),
+        AddressSummary("192.0.2.10", ("img.example.test", "www.example.test"), 3, 1400),
+        AddressSummary("198.51.100.9", ("late.example.test",), 1, 700),
+        AddressSummary(None, ("www.example.test",), 1, 300),
+    ]
+
+
+@pytest.mark.math
+def test_summarize_addresses_adds_up_to_the_host_totals() -> None:
+    entries = [
+        entry("https://a.example.test/", transfer=10, ip="192.0.2.1"),
+        entry("https://b.example.test/", transfer=20, ip="192.0.2.1"),
+        entry("https://b.example.test/x", transfer=30, ip="192.0.2.2"),
+        entry("https://c.example.test/", transfer=40),
+        entry("https://d.example.test/", status=-1),
+    ]
+    hosts = summarize(entries)
+    addresses = summarize_addresses(entries)
+    assert sum(a.transfer_bytes for a in addresses) == sum(h.transfer_bytes for h in hosts) == 100
+    assert sum(a.requests for a in addresses) == sum(h.requests for h in hosts) == 4
+
+
+@pytest.mark.behaviour
+def test_summarize_addresses_orders_ties_by_version_and_number() -> None:
+    entries = [
+        entry("https://a.example.test/", transfer=5),
+        entry("https://a.example.test/", transfer=5, ip="2001:db8::1"),
+        entry("https://a.example.test/", transfer=5, ip="192.0.2.20"),
+        entry("https://a.example.test/", transfer=5, ip="192.0.2.3"),
+    ]
+    assert [a.ip for a in summarize_addresses(entries)] == [
+        "192.0.2.3",
+        "192.0.2.20",
+        "2001:db8::1",
+        None,
+    ]

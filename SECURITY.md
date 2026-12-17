@@ -29,6 +29,10 @@ section will link to it.
   sandbox by default, so the container is the boundary: run captures of untrusted sites there.
   It overwrites files only with `--force`. `--ignore-https-errors` turns off certificate checks
   for that one page load.
+- With the AS lookup on (the default), it downloads CAIDA's public prefix-to-AS and AS
+  Organizations datasets over HTTPS into the cache directory and reads them from there. It
+  sends nothing about the capture to CAIDA. `--no-asn` or `--offline` keep it from going
+  online for them.
 - It sends no telemetry.
 
 ## What is in place

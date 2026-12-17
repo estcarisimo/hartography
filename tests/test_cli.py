@@ -8,14 +8,30 @@ from pathlib import Path
 
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
+from routing_data import make_routing
 from typer.testing import CliRunner
 
 from hartography import __version__
 from hartography.browser import BrowserInfo, BrowserUnavailableError
 from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
+from hartography.routing import RoutingData, RoutingError
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def routing_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
+
+    def load_routing(cache_dir: Path, *, offline: bool = False) -> RoutingData:
+        calls.append({"cache_dir": cache_dir, "offline": offline})
+        return make_routing(tmp_path / "routing")
+
+    monkeypatch.setattr("hartography.cli.load_routing", load_routing)
+    monkeypatch.delenv("HARTOGRAPHY_CACHE_DIR", raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    return calls
 
 
 @pytest.mark.behaviour
@@ -288,3 +304,88 @@ def test_help_leaves_out_the_docstring_sections(command: list[str]) -> None:
     assert result.exit_code == 0
     assert "Parameters" not in result.stdout
     assert "Raises" not in result.stdout
+
+
+@pytest.mark.behaviour
+def test_capture_reports_origins_and_organizations(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, routing_calls: list[dict[str, object]]
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[3].split() == [
+        "HOST",
+        "IPS",
+        "ASN",
+        "REQUESTS",
+        "FAILED",
+        "BYTES",
+        "TLS",
+        "ISSUER",
+    ]
+    assert lines[4].split()[:3] == ["cdn.example.test", "198.51.100.7", "AS64510"]
+    assert lines[7].split() == ["ORGANIZATION", "CC", "ASN", "HOSTS", "REQUESTS", "BYTES", "SHARE"]
+    assert lines[8].split() == ["Example", "CDN", "US", "AS64510", "1", "1", "3400", "73.9%"]
+    assert lines[9].split() == ["Example", "Hosting", "AR", "AS64500", "1", "1", "1200", "26.1%"]
+    assert routing_calls == [{"cache_dir": tmp_path / "xdg" / "hartography", "offline": False}]
+    summary = json.loads((out / "www.example.test.summary.json").read_text())
+    assert summary["routing"]["snapshots"][-1]["dataset"] == "as2org"
+    assert [org["org_id"] for org in summary["organizations"]] == ["ORG-CDN", "ORG-EX"]
+    assert summary["addresses"][0]["asn"] == 64510
+
+
+@pytest.mark.behaviour
+def test_capture_without_asn_skips_the_lookup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, routing_calls: list[dict[str, object]]
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(out), "--no-asn"])
+    assert result.exit_code == 0, result.output
+    assert routing_calls == []
+    assert "ASN" not in result.stdout
+    assert "ORGANIZATION" not in result.stdout
+    summary = json.loads((out / "www.example.test.summary.json").read_text())
+    assert summary["routing"] is None
+    assert summary["organizations"] == []
+
+
+@pytest.mark.behaviour
+def test_capture_keeps_going_when_routing_data_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def unavailable(cache_dir: Path, *, offline: bool = False) -> RoutingData:
+        raise RoutingError("no AS Organizations snapshot is cached in /c/as2org")
+
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    monkeypatch.setattr("hartography.cli.load_routing", unavailable)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    assert result.stderr == (
+        "ASN lookup skipped: no AS Organizations snapshot is cached in /c/as2org\n"
+    )
+    assert "ORGANIZATION" not in result.stdout
+    assert result.stdout.splitlines()[3].split()[2] == "REQUESTS"
+    summary = json.loads((out / "www.example.test.summary.json").read_text())
+    assert summary["routing"] == {"error": "no AS Organizations snapshot is cached in /c/as2org"}
+
+
+@pytest.mark.behaviour
+def test_capture_passes_the_cache_options(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, routing_calls: list[dict[str, object]]
+) -> None:
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    out = tmp_path / "out"
+    args = ["capture", "www.example.test", "-o", str(out), "--force"]
+    assert (
+        runner.invoke(app, [*args, "--cache-dir", str(tmp_path / "c"), "--offline"]).exit_code == 0
+    )
+    monkeypatch.setenv("HARTOGRAPHY_CACHE_DIR", str(tmp_path / "env"))
+    assert runner.invoke(app, args).exit_code == 0
+    assert routing_calls == [
+        {"cache_dir": tmp_path / "c", "offline": True},
+        {"cache_dir": tmp_path / "env", "offline": False},
+    ]

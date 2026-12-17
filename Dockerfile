@@ -4,7 +4,8 @@ FROM mcr.microsoft.com/playwright/python:v1.66.0-resolute@sha256:73e83cde05efdac
 
 COPY --from=uv /uv /usr/local/bin/uv
 
-ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+ENV HARTOGRAPHY_CACHE_DIR=/cache \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_PYTHON_DOWNLOADS=never \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -15,8 +16,9 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable \
-    && mkdir /out \
-    && chown pwuser:pwuser /out
+    && mkdir /out /cache \
+    && chown pwuser:pwuser /out \
+    && chmod 1777 /cache
 
 USER pwuser
 WORKDIR /out

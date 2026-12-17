@@ -7,6 +7,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture` looks up the origin AS of every server IP address with
+  [originet](https://github.com/estcarisimo/originet) on CAIDA's RouteViews prefix-to-AS
+  snapshots, and the AS name, organization and registration country with CAIDA's AS
+  Organizations dataset. The table gets an ASN column and a second table with the requests,
+  bytes and share of bytes of each organization. Both datasets are downloaded on first use into
+  a cache directory (`--cache-dir`, `HARTOGRAPHY_CACHE_DIR`, default `~/.cache/hartography`).
+  `--no-asn` skips the lookup and `--offline` uses only cached data. If the data cannot be
+  loaded, the capture still finishes and reports why.
+- The summary JSON is schema 2: it adds `addresses` (per server IP, with prefix, origin ASes,
+  AS name, organization and country), `organizations` (with `byte_share`) and `routing` (the
+  dataset snapshots used, the error, or `null`).
+- The container image keeps the routing datasets in `/cache`, writable by any user, so a named
+  volume there saves the download between runs.
+
 - README rewritten in the house style: installation with uv or pip, an options table, output
   files, development sections, a project documentation table, a BibTeX citation and related
   resources.

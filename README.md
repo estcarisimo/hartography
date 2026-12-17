@@ -11,9 +11,9 @@ a cloud VM or a Raspberry Pi. It is the successor of the private `where-is-hoste
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
 [![License: not chosen yet](https://img.shields.io/badge/license-not%20chosen%20yet-lightgrey.svg)](#-license)
 
-> **Status: pre-alpha, private.** Capture works: the HAR, the server IP of every request and the
-> TLS certificate of every HTTPS host. AS numbers and names, DNS and the report are not
-> implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> **Status: pre-alpha, private.** Capture works: the HAR, the server IP of every request, its
+> origin AS and organization, and the TLS certificate of every HTTPS host. DNS, IP
+> geolocation and the report are not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -23,14 +23,20 @@ a cloud VM or a Raspberry Pi. It is the successor of the private `where-is-hoste
 - 🧾 **Per-Host Summary**: requests, failed requests, bytes, server IPs, TLS protocol (a TLS
   version, or QUIC for HTTP/3) and certificate issuer per host, as a table on the terminal and
   as JSON next to the HAR. Requests that never got a response count as failed only.
+- 🗺️ **Origin AS and Organization**: each server IP is matched to its BGP prefix and origin
+  AS with [originet](https://github.com/estcarisimo/originet) on CAIDA's RouteViews
+  prefix-to-AS snapshots, and each AS to its name and organization with CAIDA's AS
+  Organizations dataset. A second table shows how many requests and bytes each organization
+  served, and the summary records which snapshots were used.
 - 🛡️ **Safe Re-runs**: a failed capture writes no HAR and leaves an earlier capture of the
   same host as it was, even with `--force`.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
   browser version tied to the Playwright version, running as a non-root user.
 - 🩺 **Doctor Command**: `hartography doctor` launches headless Chromium and prints its version
   and executable, so a new host can be checked in one command.
-- 🔒 **No Telemetry**: Hartography adds no telemetry of its own; it loads only the page you ask
-  for and whatever that page itself requests.
+- 🔒 **No Telemetry**: Hartography adds no telemetry of its own. It loads only the page you ask
+  for and whatever that page itself requests, plus CAIDA's public datasets for the AS lookup,
+  which `--no-asn` or `--offline` turn off.
 
 ## 🚀 Quick Start
 
@@ -96,6 +102,10 @@ uv run hartography capture https://www.example.com/ -o out --settle 5 --timeout 
 # Overwrite an earlier capture of the same host
 uv run hartography capture example.com -o out --force
 
+# Skip the AS lookup, or use only the datasets already cached
+uv run hartography capture example.com -o out --no-asn
+uv run hartography capture example.com -o out --offline
+
 # Debug logging on stderr
 uv run hartography -v capture example.com -o out
 ```
@@ -107,18 +117,34 @@ uv run hartography -v capture example.com -o out
 | `--settle` | 2 | Seconds to keep recording after the load event |
 | `--ignore-https-errors` | off | Load a page whose certificate Chromium rejects |
 | `--force` | off | Overwrite an earlier capture of the same host |
+| `--asn` / `--no-asn` | on | Look up each server IP's origin AS, AS name and organization |
+| `--cache-dir` | `~/.cache/hartography` | Where CAIDA's datasets are kept; also `HARTOGRAPHY_CACHE_DIR` |
+| `--offline` | off | Use only cached datasets; never download them |
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway; its
 TLS details still show who signed the certificate.
+
+The first capture with the AS lookup downloads CAIDA's newest prefix-to-AS snapshots and AS
+Organizations file into the cache directory (`$XDG_CACHE_HOME/hartography` when that is set).
+The AS Organizations listing is checked again at most once a week. If the datasets cannot be
+loaded, the capture still writes its HAR and summary, prints `ASN lookup skipped: <reason>` on
+stderr and records the reason under `routing.error`.
+
+The origin AS is the AS that announces the address's longest matching prefix in BGP; for a
+multi-origin prefix the first origin is used and the summary lists them all. The country is
+where the organization is registered, not where the server is.
 
 ### Output Files
 
 - `<host>.har`: the HAR, with request and response headers but no bodies. It includes any
   `Set-Cookie` the site sends to the fresh browser profile; treat it as data from that site
   before you share it.
-- `<host>.summary.json`: one record per host with requests, failed requests, bytes, server IPs
-  and TLS details. Fields the browser did not report are `null`.
+- `<host>.summary.json` (schema 2): one record per host with requests, failed requests, bytes,
+  server IPs and TLS details; one per server IP with its hosts, requests, bytes, prefix, origin
+  AS, AS name, organization and country; one per organization with its ASes, hosts, requests,
+  bytes and `byte_share`; and `routing` with the dataset snapshots used (or `null` with
+  `--no-asn`). Fields that are not known are `null`.
 
 The files are named after the host, and after the port too when the URL has one.
 
@@ -144,11 +170,14 @@ docker build -t hartography .
 # Check that Chromium starts inside it
 docker run --rm --ipc=host hartography doctor
 
-# Capture into ./out on the host
+# Capture into ./out on the host, keeping CAIDA's datasets in a named volume
 mkdir -p out
 docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/out:/out" \
-  hartography capture example.com
+  -v hartography-cache:/cache hartography capture example.com
 ```
+
+The image keeps the routing datasets in `/cache` (`HARTOGRAPHY_CACHE_DIR`). Without a volume
+there, every run downloads them again.
 
 The image runs as the non-root `pwuser` from the Playwright base image. Playwright starts
 Chromium without its own sandbox, so the container is the boundary: capture untrusted sites in
@@ -163,8 +192,9 @@ src/hartography/
 ├── __main__.py     # python -m hartography
 ├── browser.py      # launches headless Chromium through Playwright
 ├── capture.py      # loads a page and records its HAR
-├── har.py          # reads a HAR and summarizes it per host
-├── summary.py      # summary JSON and the terminal table
+├── har.py          # reads a HAR and summarizes it per host and per server IP
+├── routing.py      # origin AS (originet, CAIDA pfx2as) and organization (CAIDA AS2Org)
+├── summary.py      # summary JSON and the terminal tables
 └── cli.py          # Typer CLI: --version, doctor, capture
 ```
 
@@ -299,6 +329,9 @@ Not licensed yet: the repository is private. A license is chosen before it goes 
 
 - [Playwright for Python: recording a HAR with `new_context`](https://playwright.dev/python/docs/api/class-browser#browser-new-context-option-record-har-path)
 - [HTTP Archive (HAR) format, W3C draft](https://w3c.github.io/web-performance/specs/HAR/Overview.html)
+- [originet](https://github.com/estcarisimo/originet): IP-to-ASN lookups on CAIDA's prefix-to-AS snapshots
+- [CAIDA RouteViews Prefix-to-AS mappings](https://www.caida.org/catalog/datasets/routeviews-prefix2as/)
+- [CAIDA AS Organizations dataset](https://www.caida.org/catalog/datasets/as-organizations/)
 - [Who Hosts the Government? Exploring the Infrastructure of Digital Public Services](https://pulse.internetsociety.org/en/blog/who-hosts-the-government-exploring-the-infrastructure-of-digital-public-services/) (Internet Society Pulse)
 
 ## 🙏 Acknowledgments
@@ -314,4 +347,8 @@ The measurements this tool will report follow our work on government web hosting
   **Conference**: Passive and Active Measurement Conference (PAM) 2026<br>
   **Link**: https://cnet.fi.uba.ar/mariano.beiro/news/20260310.html (announcement)
 
-Captures run on [Playwright](https://playwright.dev/python/) and Chromium.
+Captures run on [Playwright](https://playwright.dev/python/) and Chromium. AS lookups use
+the Routeviews Prefix to AS mappings Dataset (pfx2as) for IPv4 and IPv6 and The CAIDA UCSD AS
+to Organization Mapping Dataset; publications that use their output should cite them with the
+snapshot dates recorded in the summary, as CAIDA's
+[Acceptable Use Agreement](https://www.caida.org/about/legal/aua/public_aua) asks.

@@ -10,8 +10,15 @@ import typer
 from hartography import __version__
 from hartography.browser import BrowserUnavailableError, inspect_chromium
 from hartography.capture import CaptureError, capture, normalize_url
-from hartography.har import load_har, summarize
-from hartography.summary import build_summary, format_table, write_summary
+from hartography.har import load_har, summarize, summarize_addresses
+from hartography.routing import (
+    RoutingError,
+    RoutingResult,
+    annotate,
+    default_cache_dir,
+    load_routing,
+)
+from hartography.summary import build_summary, format_organizations, format_table, write_summary
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +147,32 @@ def capture_command(
     force: Annotated[
         bool, typer.Option("--force", help="Overwrite existing output files.")
     ] = False,
+    asn: Annotated[
+        bool,
+        typer.Option(
+            "--asn/--no-asn",
+            help="Look up each server IP's origin AS, AS name and organization.",
+        ),
+    ] = True,
+    cache_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--cache-dir",
+            envvar="HARTOGRAPHY_CACHE_DIR",
+            file_okay=False,
+            dir_okay=True,
+            resolve_path=True,
+            help="Where CAIDA's routing datasets are kept. [default: ~/.cache/hartography]",
+            show_default=False,
+        ),
+    ] = None,
+    offline: Annotated[
+        bool,
+        typer.Option(
+            "--offline",
+            help="Use only cached routing datasets; never download them.",
+        ),
+    ] = False,
 ) -> None:
     """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
 
@@ -157,6 +190,12 @@ def capture_command(
         Load the page even if Chromium rejects its certificate.
     force : bool
         Overwrite existing output files.
+    asn : bool
+        Look up each server IP's origin AS, AS name and organization.
+    cache_dir : pathlib.Path or None
+        Where CAIDA's routing datasets are kept; ``None`` uses the default cache directory.
+    offline : bool
+        Use only cached routing datasets.
 
     Raises
     ------
@@ -189,8 +228,20 @@ def capture_command(
     except (BrowserUnavailableError, CaptureError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1) from error
-    hosts = summarize(load_har(har_path)["log"]["entries"])
-    write_summary(build_summary(result, hosts), summary_path)
+    entries = load_har(har_path)["log"]["entries"]
+    hosts = summarize(entries)
+    addresses = summarize_addresses(entries)
+    routing: RoutingResult | str | None = None
+    if asn:
+        try:
+            data = load_routing(cache_dir or default_cache_dir(), offline=offline)
+        except RoutingError as error:
+            routing = str(error)
+            typer.echo(f"ASN lookup skipped: {error}", err=True)
+        else:
+            routing = annotate(data, addresses)
+    write_summary(build_summary(result, hosts, addresses, routing), summary_path)
+    origins = routing.origins if isinstance(routing, RoutingResult) else None
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -201,8 +252,11 @@ def capture_command(
         f"{_count(total_bytes, 'byte')}"
     )
     typer.echo("")
-    typer.echo(format_table(hosts))
+    typer.echo(format_table(hosts, origins))
     typer.echo("")
+    if isinstance(routing, RoutingResult) and routing.organizations:
+        typer.echo(format_organizations(routing.organizations))
+        typer.echo("")
     typer.echo(f"HAR:     {har_path}")
     typer.echo(f"Summary: {summary_path}")
 

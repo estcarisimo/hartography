@@ -5,8 +5,8 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 ## What this is
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
-reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` exist; AS
-lookups, DNS and the report do not yet.
+reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with origin
+AS and organization per server IP) exist; DNS, the TLS handshake and the report do not yet.
 
 ## Layout
 
@@ -15,7 +15,9 @@ lookups, DNS and the report do not yet.
 | `src/hartography/cli.py` | Typer CLI: options, logging setup, exit codes |
 | `src/hartography/browser.py` | Launches Chromium; `BrowserUnavailableError` with an install hint |
 | `src/hartography/capture.py` | Loads a page and records its HAR (no bodies) |
-| `src/hartography/har.py` | Reads a HAR and summarizes it per host |
+| `src/hartography/har.py` | Reads a HAR and summarizes it per host and per server IP |
+| `src/hartography/routing.py` | Origin AS (originet, CAIDA pfx2as) and organization (CAIDA AS2Org), cached |
+| `tests/routing_data.py` | Small prefix-to-AS and AS Organizations datasets for tests |
 | `src/hartography/summary.py` | Summary JSON and the terminal table |
 | `tests/sites.py` | Local HTTP and HTTPS sites (throwaway CA) for capture tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |

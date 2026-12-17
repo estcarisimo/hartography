@@ -465,6 +465,7 @@ name = "hartography"
 version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "originet" },
     { name = "playwright" },
     { name = "typer" },
 ]
@@ -481,6 +482,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "originet", specifier = ">=1.1,<2" },
     { name = "playwright", specifier = "==1.66.0" },
     { name = "typer", specifier = ">=0.15" },
 ]
@@ -708,6 +710,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e6/99/d27cfc9518f49e4cbc25c683ec7cf8704a9d31311341c291c0e78ddf791b/nodeenv-1.12.0.tar.gz", hash = "sha256:4ea7f88339310afebc3253f2c7a91b94bacf97d73a36a5c108962abdfaca501e", size = 131292, upload-time = "2026-10-31T19:03:18.847Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2d/6a/8a9ac7d5e2f7cf53c459bfef90ebc17a2f8cd54b665af96799d4c534840e/nodeenv-1.12.0-py3-none-any.whl", hash = "sha256:80644d65c10cc2be12e3e4b54b3367ff288c7ad24ae75c2dcc65454fc7449d4d", size = 39442, upload-time = "2026-10-31T19:03:17.427Z" },
+]
+
+[[package]]
+name = "originet"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/64/0d/cc0831319ecebeed04b8ba42f16b2a61e3d7f7b87b8a3b27910334126460/originet-1.1.0.tar.gz", hash = "sha256:f5ebf6bde91887f9ff189d395635717cc8e9022a977205096062551290888385", size = 109313, upload-time = "2026-10-29T13:55:48.109Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/07/f83b93ee73e34bba6465c90534cf64b36975ca1daa61100221a8a2308076/originet-1.1.0-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:126237e16995ebed2bf7314bf0fdb2c320da2dd6f069ebf402cd717e68b84992", size = 1354663, upload-time = "2026-10-29T13:55:37.306Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/33/c91fef073321006f4a0870621cdffbfd2a117b9e7d9659765359443b30a8/originet-1.1.0-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:bae02531163524fd6f23b732a33307933a109ab96533f2f6e1f658535d246c1f", size = 1293778, upload-time = "2026-10-29T13:55:39.043Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/8d/d5fb13aa53ac43c57694828e19d5ba0c86bc0e994cc41628da7d624f56a9/originet-1.1.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:fb565e2bd70a427b3cf3e3f1f7a015a24ca71171b69be8ccaa35a8a169ba3d2d", size = 1434561, upload-time = "2026-10-29T13:55:40.641Z" },
+    { url = "https://files.pythonhosted.org/packages/11/7c/93460ffff2ac2d45bbe3041f1f3a4968f5207c98b48f1982dc8478ea5e28/originet-1.1.0-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:5dad1fffd07d526df523c83f790fd0b66150ac48580c02add9022db55bb581af", size = 1371649, upload-time = "2026-10-29T13:55:42.015Z" },
+    { url = "https://files.pythonhosted.org/packages/93/d9/a7ac76de94eae22e4f4f992fa96346b6bad53213ac98e3dc7cadfdfdaea6/originet-1.1.0-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:a9a28db78ff3167803bbb80b370e0d8d110d9e515484900f3c764b2adb39339b", size = 1560205, upload-time = "2026-10-29T13:55:43.491Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/f5/e00c85b347752ea5d68bcd1c26818b0613e2cb51fa8c938cbea9b0ff6ed4/originet-1.1.0-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:fb80a0078ac030db0caec837e0339512dd9812cecc0da59e2597e2db1cb0b76a", size = 1658813, upload-time = "2026-10-29T13:55:44.992Z" },
+    { url = "https://files.pythonhosted.org/packages/99/87/d5accf6be3ecb073789c75038df1188e96d37862a3554241d2256eb01e86/originet-1.1.0-cp310-abi3-win_amd64.whl", hash = "sha256:39582acfbb6d2042a2f17f9ad5b2002507484ae8d34b12fa810085622d715e5e", size = 1329161, upload-time = "2026-10-29T13:55:46.671Z" },
 ]
 
 [[package]]

@@ -130,6 +130,25 @@ jobs:
         run: |
           mkdir -p capture
           docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
-            hartography:ci capture example.com
+            -v hartography-cache:/cache hartography:ci capture example.com
           test -s capture/example.com.har
           python3 -m json.tool capture/example.com.summary.json
+      - name: The capture names the origin AS and organization of its server addresses
+        run: |
+          python3 - <<'PY'
+          import json
+          summary = json.load(open("capture/example.com.summary.json"))
+          assert summary["schema"] == 2, summary["schema"]
+          assert "error" not in summary["routing"], summary["routing"]
+          datasets = {item["dataset"] for item in summary["routing"]["snapshots"]}
+          assert {"pfx2as-ipv4", "as2org"} <= datasets, datasets
+          assert any(a["asn"] and a["organization"] for a in summary["addresses"]), summary
+          assert summary["organizations"][0]["byte_share"] > 0, summary["organizations"]
+          print(json.dumps(summary["routing"], indent=2))
+          print(json.dumps(summary["organizations"], indent=2))
+          PY
+      - name: A second capture works offline from the cached datasets
+        run: |
+          docker run --rm --ipc=host --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+            -v hartography-cache:/cache hartography:ci capture example.com --force --offline
+          python3 -c "import json; s = json.load(open('capture/example.com.summary.json')); assert 'snapshots' in s['routing'], s['routing']"
