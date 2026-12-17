@@ -487,6 +487,14 @@ def entry(url: str, ip: str | None = None, failure: str | None = None) -> dict[s
 
 
 @pytest.mark.behaviour
+def test_targets_skip_names_that_sni_cannot_carry(caplog: pytest.LogCaptureFixture) -> None:
+    names = [".", ".a.test", "a..test", f"{'a' * 64}.test"]
+    entries = [entry(f"https://{name}/", "192.0.2.1") for name in [*names, "a.test."]]
+    assert probe_targets(entries) == [ProbeTarget("a.test.", 443, "192.0.2.1")]
+    assert [record.args for record in caplog.records] == [(name,) for name in names]
+
+
+@pytest.mark.behaviour
 def test_targets_are_the_https_servers_chromium_reached() -> None:
     entries = [
         entry("http://plain.test/", "192.0.2.1"),

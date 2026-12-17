@@ -106,7 +106,8 @@ class ProbeTarget:
     Raises
     ------
     ValueError
-        If ``host`` is empty or starts with a dot, or ``ip`` is not an IP address.
+        If ``host`` has an empty label or one longer than 63 bytes, which SNI cannot carry, or
+        ``ip`` is not an IP address.
     """
 
     host: str
@@ -115,7 +116,7 @@ class ProbeTarget:
 
     def __post_init__(self) -> None:
         """Reject targets that cannot be probed."""
-        if not self.server_name or self.server_name.startswith("."):
+        if not _is_server_name(self.server_name):
             raise ValueError(f"not a host name: {self.host!r}")
         if self.ip is not None:
             ip_address(self.ip)
@@ -442,7 +443,8 @@ def probe_targets(entries: Iterable[Mapping[str, Any]]) -> list[ProbeTarget]:
     A server counts as reached if the HAR has its address, or if Chromium gave up on its
     certificate or its handshake, in which case the HAR has no address. Requests that failed
     otherwise, such as blocked, aborted or unresolved ones, choose nothing: Chromium never talked
-    to those servers.
+    to those servers. A host name that SNI cannot carry, such as ``a..test``, is skipped with a
+    warning, so that an odd URL in a page does not cost the capture.
 
     Parameters
     ----------
@@ -467,7 +469,33 @@ def probe_targets(entries: Iterable[Mapping[str, Any]]) -> list[ProbeTarget]:
             continue
         server = (host, parts.port or 443)
         addresses[server] = addresses.get(server) or address
-    return [ProbeTarget(host, port, address) for (host, port), address in addresses.items()]
+    targets = []
+    for (host, port), address in addresses.items():
+        if _is_server_name(host.removesuffix(".")):
+            targets.append(ProbeTarget(host, port, address))
+        else:
+            logger.warning("no TLS probe of %r: not a valid host name", host)
+    return targets
+
+
+def _is_server_name(name: str) -> bool:
+    """Tell whether a name can be sent as SNI.
+
+    Parameters
+    ----------
+    name : str
+        Host name without the trailing dot, or an IP address.
+
+    Returns
+    -------
+    bool
+        ``False`` if a label is empty or longer than 63 bytes: Python's ``ssl`` raises an error
+        for such names.
+    """
+    try:
+        return bool(name.encode("idna")) and not name.startswith(".")
+    except UnicodeError:
+        return False
 
 
 def probe_tls(

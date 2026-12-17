@@ -39,8 +39,9 @@ Hartography probes a server in two cases:
 - Chromium rejected its certificate or failed the TLS handshake. The HAR then has no address for the
   server, so Hartography asks the system's resolver for one, even with `--no-dns`.
 
-Hartography does not probe the servers of other failed requests, such as blocked ones. It does not
-retry a probe, so one dropped connection counts as a failure.
+Hartography does not probe the servers of other failed requests, such as blocked ones. It skips a host
+name that TLS cannot send, such as `a..com`, and logs a warning. It does not retry a probe, so one
+dropped connection counts as a failure.
 
 ## Chromium's results and the probe's results
 
