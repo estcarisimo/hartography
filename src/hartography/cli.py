@@ -25,11 +25,20 @@ from hartography.routing import RoutingData, default_cache_dir, load_routing
 from hartography.summary import (
     build_summary,
     format_dns,
+    format_probes,
     format_resolvers,
     format_shares,
     format_sources,
     format_table,
     write_summary,
+)
+from hartography.tls import DEFAULT_TIMEOUT as DEFAULT_TLS_TIMEOUT
+from hartography.tls import (
+    TrustStore,
+    TrustStoreError,
+    load_trust_store,
+    probe_targets,
+    probe_tls,
 )
 
 logger = logging.getLogger(__name__)
@@ -199,6 +208,20 @@ def capture_command(
             min=0.1, help=f"Seconds to wait for each DNS reply (default: {DEFAULT_TIMEOUT:g})."
         ),
     ] = None,
+    no_tls_probe: Annotated[
+        bool,
+        typer.Option(
+            "--no-tls-probe", help="Do not open extra TLS connections to the page's HTTPS servers."
+        ),
+    ] = False,
+    tls_timeout: Annotated[
+        float | None,
+        typer.Option(
+            min=0.1,
+            help="Seconds to wait for each connection and each handshake of the TLS probes "
+            f"(default: {DEFAULT_TLS_TIMEOUT:g}).",
+        ),
+    ] = None,
 ) -> None:
     """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
 
@@ -230,17 +253,23 @@ def capture_command(
         Resolvers to ask, by name or IP address, or ``None`` for the default ones.
     dns_timeout : float or None
         Seconds to wait for each DNS reply, or ``None`` for the default.
+    no_tls_probe : bool
+        Do not open Hartography's own TLS connections to the page's HTTPS servers.
+    tls_timeout : float or None
+        Seconds to wait for each connection and each handshake of the TLS probes, or ``None`` for
+        the default.
 
     Raises
     ------
     typer.BadParameter
-        If the URL is not HTTP(S), ``--no-routing`` or ``--no-dns`` is combined with an option
-        for what it turns off, or a resolver is unknown or repeated.
+        If the URL is not HTTP(S), ``--no-routing``, ``--no-dns`` or ``--no-tls-probe`` is
+        combined with an option for what it turns off, or a resolver is unknown or repeated.
     typer.Exit
         With code 1 when an output file exists without ``--force``, the system has no DNS
-        resolver configured, the routing data cannot be loaded, Chromium cannot be launched or
-        the page does not load. The resolvers are chosen and the routing data is loaded before
-        the page, so neither can cost a finished capture.
+        resolver configured or no CA certificates, the routing data cannot be loaded, Chromium
+        cannot be launched or the page does not load. The resolvers are chosen and the CA
+        certificates and the routing data are loaded before the page, so none of them can cost a
+        finished capture.
     """
     try:
         target = normalize_url(url)
@@ -250,6 +279,8 @@ def capture_command(
         raise typer.BadParameter("--no-routing excludes --routing-date and --routing-offline")
     if no_dns and (dns_resolver or dns_timeout is not None):
         raise typer.BadParameter("--no-dns excludes --dns-resolver and --dns-timeout")
+    if no_tls_probe and tls_timeout is not None:
+        raise typer.BadParameter("--no-tls-probe excludes --tls-timeout")
     stem = _file_stem(target)
     har_path = output_dir / f"{stem}.har"
     summary_path = output_dir / f"{stem}.summary.json"
@@ -258,6 +289,7 @@ def capture_command(
         typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
         raise typer.Exit(code=1)
     resolvers = () if no_dns else _choose_resolvers(dns_resolver)
+    trust_store = None if no_tls_probe else _load_trust_store()
     routing_data = (
         None if no_routing else _load_routing(cache_dir, routing_date, offline=routing_offline)
     )
@@ -285,7 +317,17 @@ def capture_command(
             timeout=dns_timeout or DEFAULT_TIMEOUT,
         )
     )
-    write_summary(build_summary(result, hosts, routing, dns), summary_path)
+    tls = (
+        probe_tls(
+            probe_targets(entries),
+            trust_store=trust_store,
+            at=result.started_at,
+            timeout=tls_timeout or DEFAULT_TLS_TIMEOUT,
+        )
+        if trust_store
+        else None
+    )
+    write_summary(build_summary(result, hosts, routing, dns, tls), summary_path)
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -296,7 +338,7 @@ def capture_command(
         f"{_count(total_bytes, 'byte')}"
     )
     typer.echo("")
-    typer.echo(format_table(hosts, routing))
+    typer.echo(format_table(hosts, routing, tls))
     typer.echo("")
     if routing:
         typer.echo(format_shares(routing.shares))
@@ -308,6 +350,8 @@ def capture_command(
         typer.echo(f"Routing: {format_sources(routing)}")
     if dns:
         typer.echo(f"DNS:     {format_resolvers(dns)}")
+    if tls:
+        typer.echo(f"Probes:  {format_probes(tls)}")
     typer.echo(f"HAR:     {har_path}")
     typer.echo(f"Summary: {summary_path}")
 
@@ -347,6 +391,31 @@ def _load_routing(
         typer.echo(
             "The page was not loaded. Pass --no-routing to capture it without AS numbers and "
             "organizations.",
+            err=True,
+        )
+        raise typer.Exit(code=1) from error
+
+
+def _load_trust_store() -> TrustStore:
+    """Load the CAs for the TLS probes, or exit with the reason and the way around it.
+
+    Returns
+    -------
+    TrustStore
+        OpenSSL's default trust store.
+
+    Raises
+    ------
+    typer.Exit
+        With code 1 when there are no CA certificates.
+    """
+    try:
+        return load_trust_store()
+    except TrustStoreError as error:
+        typer.echo(str(error), err=True)
+        typer.echo(
+            "The page was not loaded. Pass --no-tls-probe to capture it without validating the "
+            "certificates.",
             err=True,
         )
         raise typer.Exit(code=1) from error

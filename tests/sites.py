@@ -2,10 +2,12 @@
 
 import datetime as dt
 import functools
+import socket
 import ssl
 import threading
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, suppress
+from dataclasses import dataclass, field
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -158,6 +160,14 @@ def _serve_http(handler: Callable[..., SimpleHTTPRequestHandler]) -> Iterator[st
         thread.join()
 
 
+def server_context(chain: Path, key: Path | None = None) -> ssl.SSLContext:
+    """Return a server context for a certificate that accepts TLS 1.2 and later."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(chain, key)
+    return context
+
+
 @contextmanager
 def serve(
     root: Path, *, tls: bool, handler_class: type[QuietHandler] = QuietHandler
@@ -171,8 +181,7 @@ def serve(
         certificates = root.parent / f"{root.name}-certs"
         certificates.mkdir()
         chain, key = write_certificates(certificates)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(chain, key)
+        context = server_context(chain, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         scheme = "https"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -183,3 +192,109 @@ def serve(
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@dataclass(frozen=True)
+class Identity:
+    """A certificate with its key, able to sign other certificates when it is a CA."""
+
+    certificate: x509.Certificate
+    key: ec.EllipticCurvePrivateKey
+
+    def write(self, path: Path) -> Path:
+        """Write the certificate and the key to one PEM file and return its path."""
+        path.write_bytes(
+            self.certificate.public_bytes(serialization.Encoding.PEM)
+            + self.key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+        return path
+
+
+def issue(
+    name: x509.Name,
+    *,
+    issuer: Identity | None,
+    valid_from: dt.datetime,
+    valid_to: dt.datetime,
+    ca: bool = False,
+    extensions: Sequence[x509.ExtensionType] = (),
+) -> Identity:
+    """Issue a certificate signed by ``issuer``, or by itself when there is none."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(issuer.certificate.subject if issuer else name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(valid_from)
+        .not_valid_after(valid_to)
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+    )
+    for extension in extensions:
+        builder = builder.add_extension(extension, critical=False)
+    return Identity(builder.sign(issuer.key if issuer else key, hashes.SHA256()), key)
+
+
+@dataclass
+class LocalServer:
+    """A local TCP server: its port and the connections it accepted."""
+
+    port: int
+    names: list[str | None] = field(default_factory=list)
+    connections: int = 0
+
+
+@contextmanager
+def serve_connections(
+    handle: Callable[[socket.socket, LocalServer], None], *, host: str = "127.0.0.1"
+) -> Iterator[LocalServer]:
+    """Pass every connection to ``handle``, one at a time, and yield the server."""
+    with socket.create_server((host, 0)) as listener:
+        server = LocalServer(port=listener.getsockname()[1])
+        stopping = threading.Event()
+
+        def accept() -> None:
+            while True:
+                connection, _ = listener.accept()
+                with connection:
+                    if stopping.is_set():
+                        return
+                    server.connections += 1
+                    with suppress(OSError):
+                        handle(connection, server)
+
+        thread = threading.Thread(target=accept, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            stopping.set()
+            socket.create_connection((host, server.port), 5).close()
+            thread.join(10)
+
+
+@contextmanager
+def serve_tls(
+    identity_file: Path,
+    *,
+    minimum: ssl.TLSVersion = ssl.TLSVersion.TLSv1_2,
+    maximum: ssl.TLSVersion = ssl.TLSVersion.TLSv1_3,
+) -> Iterator[LocalServer]:
+    """Complete TLS handshakes on 127.0.0.1 with the given certificate and versions."""
+    context = server_context(identity_file)
+    context.minimum_version = minimum
+    context.maximum_version = maximum
+
+    def handshake(connection: socket.socket, server: LocalServer) -> None:
+        connection.settimeout(5)
+        context.sni_callback = lambda _socket, name, _context: server.names.append(name)
+        with context.wrap_socket(connection, server_side=True) as secure:
+            secure.recv(1)
+
+    with serve_connections(handshake) as server:
+        yield server

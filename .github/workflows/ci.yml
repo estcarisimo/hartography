@@ -153,6 +153,9 @@ jobs:
           system = summary["hosts"][0]["dns"]["results"][0]
           assert system["resolver"] == "system"
           assert system["a"]["outcome"] == "answer"
+          [probe] = summary["hosts"][0]["tls_probes"]
+          assert probe["outcome"] == "completed"
+          assert probe["validation"]["valid"] is True
           PY
       - name: The image looks up organizations with CAIDA's data, then again offline
         run: |

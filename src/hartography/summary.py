@@ -18,6 +18,7 @@ from hartography.routing import (
     RoutingReport,
     attribute,
 )
+from hartography.tls import ProbeOutcome, TlsProbe, TlsReport
 
 SCHEMA_VERSION = 1
 
@@ -33,6 +34,7 @@ def build_summary(
     hosts: list[HostSummary],
     routing: RoutingReport | None = None,
     dns: DnsReport | None = None,
+    tls: TlsReport | None = None,
 ) -> dict[str, Any]:
     """Return the JSON-ready summary of one capture.
 
@@ -46,14 +48,16 @@ def build_summary(
         AS numbers and organizations, or ``None`` when they were not looked up.
     dns : DnsReport or None, default None
         DNS of the hosts, or ``None`` when it was not looked up.
+    tls : TlsReport or None, default None
+        Hartography's own TLS handshakes, or ``None`` when they were not made.
 
     Returns
     -------
     dict
         ``schema``, tool and browser versions, the URLs, the capture time, the HAR file name,
-        the routing datasets, one record per organization, the DNS resolvers and one record per
-        host. Times are ISO 8601 in UTC. Without ``routing`` or ``dns``, the fields that depend
-        on it are ``None``.
+        the routing datasets, one record per organization, the DNS resolvers, how the TLS probes
+        were made and one record per host. Times are ISO 8601 in UTC. Without ``routing``,
+        ``dns`` or ``tls``, the fields that depend on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -66,7 +70,8 @@ def build_summary(
         "routing": routing.sources if routing else None,
         "organizations": [_share_record(share) for share in routing.shares] if routing else None,
         "dns": sources_record(dns) if dns else None,
-        "hosts": [_host_record(host, routing, dns) for host in hosts],
+        "tls_probes": tls.to_record() if tls else None,
+        "hosts": [_host_record(host, routing, dns, tls) for host in hosts],
     }
 
 
@@ -111,7 +116,10 @@ def _origin_record(origin: AddressOrigin) -> dict[str, Any]:
 
 
 def _host_record(
-    host: HostSummary, routing: RoutingReport | None, dns: DnsReport | None
+    host: HostSummary,
+    routing: RoutingReport | None,
+    dns: DnsReport | None,
+    tls: TlsReport | None,
 ) -> dict[str, Any]:
     """Return one host as a JSON-ready dict.
 
@@ -123,12 +131,15 @@ def _host_record(
         Origins of the host's addresses, or ``None`` when they were not looked up.
     dns : DnsReport or None
         DNS of the hosts, or ``None`` when it was not looked up.
+    tls : TlsReport or None
+        Hartography's own TLS handshakes, or ``None`` when they were not made.
 
     Returns
     -------
     dict
         The host's fields, with TLS validity dates as ISO 8601 strings, ``addresses``: the
-        origin of each server address, and ``dns``: what each resolver answered for its name.
+        origin of each server address, ``dns``: what each resolver answered for its name, and
+        ``tls_probes``: Hartography's own handshakes, one per port. ``tls`` is what Chromium saw.
     """
     record = asdict(host)
     record["server_ips"] = list(host.server_ips)
@@ -138,6 +149,7 @@ def _host_record(
         else None
     )
     record["dns"] = dns_record(dns.hosts[host.host]) if dns else None
+    record["tls_probes"] = [probe.to_record() for probe in tls.for_host(host.host)] if tls else None
     if host.tls is not None:
         for key in ("valid_from", "valid_to"):
             moment = getattr(host.tls, key)
@@ -158,7 +170,11 @@ def write_summary(summary: dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def format_table(hosts: list[HostSummary], routing: RoutingReport | None = None) -> str:
+def format_table(
+    hosts: list[HostSummary],
+    routing: RoutingReport | None = None,
+    tls: TlsReport | None = None,
+) -> str:
     """Return the hosts as a plain-text table, one row per host.
 
     Parameters
@@ -167,17 +183,21 @@ def format_table(hosts: list[HostSummary], routing: RoutingReport | None = None)
         Per-host summary of the HAR.
     routing : RoutingReport or None, default None
         AS numbers and organizations, or ``None`` when they were not looked up.
+    tls : TlsReport or None, default None
+        Hartography's own TLS handshakes, or ``None`` when they were not made.
 
     Returns
     -------
     str
-        Columns HOST, IPS, AS, ORGANIZATION, REQUESTS, FAILED, BYTES, TLS and ISSUER, separated
-        by two spaces; AS and ORGANIZATION only with ``routing``. A host with several addresses,
-        ASes or organizations shows the first and how many more there are, in the order of its
-        addresses.
+        Columns HOST, IPS, AS, ORGANIZATION, REQUESTS, FAILED, BYTES, TLS, ISSUER and PROBE,
+        separated by two spaces; AS and ORGANIZATION only with ``routing`` and PROBE only with
+        ``tls``. A host with several addresses, ASes or organizations shows the first and how
+        many more there are, in the order of its addresses. TLS and ISSUER are Chromium's; PROBE
+        is the result of Hartography's own handshake.
     """
     origin_header = ("AS", "ORGANIZATION") if routing else ()
     header = ("HOST", "IPS", *origin_header, "REQUESTS", "FAILED", "BYTES", "TLS", "ISSUER")
+    header += ("PROBE",) if tls else ()
     rows = [
         (
             host.host,
@@ -188,6 +208,7 @@ def format_table(hosts: list[HostSummary], routing: RoutingReport | None = None)
             str(host.transfer_bytes),
             host.tls.protocol if host.tls else "-",
             host.tls.issuer if host.tls and host.tls.issuer else "-",
+            *((_probes_cell(tls.for_host(host.host)),) if tls else ()),
         )
         for host in hosts
     ]
@@ -311,6 +332,64 @@ def format_resolvers(dns: DnsReport) -> str:
         note = f" ({failed} of {outcomes.total()} lookups failed)" if failed else ""
         parts.append(f"{label}{note}")
     return ", ".join(parts)
+
+
+def format_probes(tls: TlsReport) -> str:
+    """Return how the TLS probes were made in one line.
+
+    Parameters
+    ----------
+    tls : TlsReport
+        Hartography's own TLS handshakes.
+
+    Returns
+    -------
+    str
+        How many servers were probed, how many of the probes did not complete, if any, and the
+        trust store. A certificate that fails validation is a result, not a failed probe.
+    """
+    servers = len(tls.probes)
+    failed = servers - tls.outcomes()[ProbeOutcome.COMPLETED]
+    note = f" ({failed} failed)" if failed else ""
+    noun = "server" if servers == 1 else "servers"
+    return f"own TLS handshakes with {servers} {noun}{note}; trust store: {tls.trust_store}"
+
+
+def _probes_cell(probes: list[TlsProbe]) -> str:
+    """Return the PROBE column for one host.
+
+    Parameters
+    ----------
+    probes : list of TlsProbe
+        The host's probes, one per port.
+
+    Returns
+    -------
+    str
+        The distinct results: the first one and how many more there are.
+    """
+    return _first_cell(tuple(dict.fromkeys(_probe_result(probe) for probe in probes)))
+
+
+def _probe_result(probe: TlsProbe) -> str:
+    """Return the result of one probe in a few words.
+
+    Parameters
+    ----------
+    probe : TlsProbe
+        The probe.
+
+    Returns
+    -------
+    str
+        ``"valid, <days>d left"``, why the certificate was rejected, or how the probe ended if
+        it has no certificate to judge.
+    """
+    if probe.validation is not None and probe.validation.failure is not None:
+        return probe.validation.failure.value
+    if probe.certificate is None:
+        return probe.outcome.value
+    return f"valid, {probe.certificate.days_until_expiry}d left"
 
 
 def _dns_cells(host: HostDns) -> tuple[str, ...]:

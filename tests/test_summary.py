@@ -23,11 +23,21 @@ from hartography.routing import Attribution, AutonomousSystem, OrganizationShare
 from hartography.summary import (
     build_summary,
     format_dns,
+    format_probes,
     format_resolvers,
     format_shares,
     format_sources,
     format_table,
     write_summary,
+)
+from hartography.tls import (
+    ProbedCertificate,
+    ProbeOutcome,
+    ProbeTarget,
+    ProbeValidation,
+    TlsProbe,
+    TlsReport,
+    ValidationFailure,
 )
 
 TLS = TlsDetails(
@@ -66,6 +76,7 @@ def test_build_summary() -> None:
         "routing": None,
         "organizations": None,
         "dns": None,
+        "tls_probes": None,
     }
     assert summary["hosts"][0] == {
         "host": "cdn.example.test",
@@ -76,6 +87,7 @@ def test_build_summary() -> None:
         "tls": None,
         "addresses": None,
         "dns": None,
+        "tls_probes": None,
     }
     assert summary["hosts"][1]["tls"] == {
         "protocol": "TLS 1.3",
@@ -336,3 +348,74 @@ def test_format_dns(dns_report: DnsReport) -> None:
 @pytest.mark.behaviour
 def test_format_resolvers_counts_failures_but_not_missing_names(dns_report: DnsReport) -> None:
     assert format_resolvers(dns_report) == ("local 192.0.2.53 (2 of 9 lookups failed), 192.0.2.54")
+
+
+def _probe(
+    host: str, port: int, outcome: ProbeOutcome, failure: ValidationFailure | None = None
+) -> TlsProbe:
+    completed = outcome is ProbeOutcome.COMPLETED
+    moment = RESULT.started_at
+    return TlsProbe(
+        host=host,
+        port=port,
+        ip="192.0.2.1",
+        outcome=outcome,
+        detail=None if completed else "why",
+        protocol="TLS 1.3" if completed else None,
+        accepts_tls_1_2=completed or None,
+        accepts_tls_1_3=completed or None,
+        tls_1_2_detail=None,
+        certificate=ProbedCertificate(host, "CA", "CA Inc.", moment, moment, 42, 1)
+        if completed
+        else None,
+        validation=ProbeValidation(failure is None, failure, failure) if completed else None,
+    )
+
+
+@pytest.fixture
+def tls_report() -> TlsReport:
+    probes = [
+        _probe("cdn.example.test", 443, ProbeOutcome.COMPLETED),
+        _probe("cdn.example.test", 8443, ProbeOutcome.COMPLETED, ValidationFailure.EXPIRED),
+        _probe("www.example.test", 443, ProbeOutcome.TIMEOUT),
+    ]
+    return TlsReport(
+        "the CAs",
+        5.0,
+        RESULT.started_at,
+        {ProbeTarget(probe.host, probe.port, probe.ip): probe for probe in probes},
+    )
+
+
+@pytest.mark.behaviour
+def test_tls_probes_stay_apart_from_what_chromium_saw(tls_report: TlsReport) -> None:
+    plain = build_summary(RESULT, HOSTS)
+    summary = build_summary(RESULT, HOSTS, tls=tls_report)
+    assert summary["schema"] == plain["schema"] == 1
+    assert summary["tls_probes"] == tls_report.to_record()
+    probes = [host.pop("tls_probes") for host in summary["hosts"]]
+    assert [[probe["port"] for probe in host] for host in probes[:2]] == [[443, 8443], [443]]
+    assert {probe["source"] for host in probes for probe in host} == {"hartography-handshake"}
+    for host in plain["hosts"]:
+        del host["tls_probes"]
+    assert summary["hosts"] == plain["hosts"]
+
+
+@pytest.mark.behaviour
+def test_format_table_shows_the_result_of_each_probe(tls_report: TlsReport) -> None:
+    lines = format_table(HOSTS, tls=tls_report).splitlines()
+    assert lines[0].endswith("ISSUER           PROBE")
+    assert lines[1].endswith("  valid, 42d left +1")
+    assert lines[2].endswith("  timeout")
+    unprobed = TlsReport("the CAs", 5.0, RESULT.started_at, {})
+    assert format_table(HOSTS, tls=unprobed).splitlines()[1].endswith("  -")
+
+
+@pytest.mark.behaviour
+def test_format_probes(tls_report: TlsReport) -> None:
+    assert format_probes(tls_report) == (
+        "own TLS handshakes with 3 servers (1 failed); trust store: the CAs"
+    )
+    target = ProbeTarget("cdn.example.test", 8443, "192.0.2.1")
+    one = TlsReport("the CAs", 5.0, RESULT.started_at, {target: tls_report.probes[target]})
+    assert format_probes(one) == "own TLS handshakes with 1 server; trust store: the CAs"

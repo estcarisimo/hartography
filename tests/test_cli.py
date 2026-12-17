@@ -1,5 +1,6 @@
 import json
 import re
+import socket
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
 from nameservers import Nameserver, serve_dns
+from sites import LocalServer, serve
 from typer.testing import CliRunner
 
 from hartography import __version__
@@ -17,6 +19,7 @@ from hartography.browser import BrowserInfo, BrowserUnavailableError
 from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
 from hartography.dns import Resolver, ResolverConfigurationError
+from hartography.tls import TrustStoreError
 
 runner = CliRunner()
 
@@ -314,7 +317,7 @@ def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path
         "3400",
         "73.9",
     ]
-    assert lines[-4].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
+    assert lines[-5].startswith("Routing: CAIDA prefix-to-AS ipv4 ")
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
     assert [row["transfer_bytes"] for row in summary["organizations"]] == [3400, 1200]
     assert summary["routing"]["as_to_organization"]["date"] == "2026-12-01"
@@ -424,7 +427,7 @@ def test_capture_reports_dns_apart_from_the_server_addresses(
         ],
         ["www.example.test", "example.test", "ns1.example.test", "+1", "-", "203.0.113.80", "-"],
     ]
-    assert lines[-3] == "DNS:     local 127.0.0.1"
+    assert lines[-4] == "DNS:     local 127.0.0.1"
     with_dns = json.loads(path.read_text())
     assert with_dns["dns"]["resolvers"][0]["name"] == "local"
     www = next(host for host in with_dns["hosts"] if host["host"] == "www.example.test")
@@ -523,3 +526,106 @@ def test_capture_stops_before_the_page_without_a_system_resolver(
     assert result.exit_code == 1
     assert "no nameserver found" in result.stderr
     assert "--no-dns" in result.stderr
+
+
+@pytest.mark.behaviour
+def test_capture_probes_the_https_servers_apart_from_chromium(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, example_ca: tuple[LocalServer, Path]
+) -> None:
+    server, ca_file = example_ca
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR))
+    base = ["capture", "www.example.test", "-o", str(tmp_path), "--force"]
+    path = tmp_path / "www.example.test.summary.json"
+    before = server.connections
+    result = runner.invoke(app, [*base, "--tls-timeout", "4"])
+    assert result.exit_code == 0, result.output
+    assert server.connections == before + 4
+    lines = result.stdout.splitlines()
+    assert lines[3].endswith("PROBE")
+    assert re.search(r"  valid, \d+d left$", lines[4])
+    assert lines[-3] == f"Probes:  own TLS handshakes with 2 servers; trust store: {ca_file}"
+    probed = json.loads(path.read_text())
+    assert probed["tls_probes"]["timeout"] == 4
+    assert probed["tls_probes"]["reference_time"] == probed["captured_at"]
+    assert probed["tls_probes"]["outcomes"] == {"completed": 2}
+    www = next(host for host in probed["hosts"] if host["host"] == "www.example.test")
+    assert www["tls"] is None
+    assert [(probe["ip"], probe["port"]) for probe in www["tls_probes"]] == [("192.0.2.10", 443)]
+    assert www["tls_probes"][0]["validation"]["valid"] is True
+
+    before = server.connections
+    result = runner.invoke(app, [*base, "--no-tls-probe"])
+    assert result.exit_code == 0, result.output
+    assert server.connections == before
+    assert "PROBE" not in result.stdout
+    assert "Probes:" not in result.stdout
+    unprobed = json.loads(path.read_text())
+    assert unprobed["tls_probes"] is None
+    assert [host["tls_probes"] for host in unprobed["hosts"]] == [None, None]
+
+
+@pytest.mark.behaviour
+def test_capture_probes_a_host_whose_certificate_chromium_rejected(tmp_path: Path) -> None:
+    for name in ("page", "assets"):
+        (tmp_path / name).mkdir()
+    with (
+        serve(tmp_path / "assets", tls=True) as assets,
+        serve(tmp_path / "page", tls=False) as page,
+    ):
+        (tmp_path / "page" / "index.html").write_text(f'<script src="{assets}app.js"></script>')
+        result = runner.invoke(app, ["capture", page, "-o", str(tmp_path), "--settle", "0.5"])
+    assert result.exit_code == 0, result.output
+    summary = json.loads(next(tmp_path.glob("localhost_*.summary.json")).read_text())
+    [host] = summary["hosts"]
+    assert host["tls"] is None
+    [probe] = host["tls_probes"]
+    assert assets == f"https://localhost:{probe['port']}/"
+    assert probe["outcome"] == "completed"
+    assert probe["validation"]["failure"] == "unknown_issuer"
+    assert probe["certificate"]["issuer"] == "Hartography Test CA"
+
+
+@pytest.mark.behaviour
+def test_capture_succeeds_when_a_probe_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        refusing = {
+            "request": {"url": f"https://localhost:{unused.getsockname()[1]}/"},
+            "response": {"status": 200},
+            "serverIPAddress": "127.0.0.1",
+        }
+        har = {"log": {"entries": [refusing]}}
+        monkeypatch.setattr("hartography.cli.capture", _fake_capture(har))
+        result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "Probes:  own TLS handshakes with 1 server (1 failed)" in result.stdout
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    assert summary["tls_probes"]["outcomes"] == {"connection_refused": 1}
+
+
+@pytest.mark.behaviour
+def test_capture_rejects_a_tls_timeout_without_probes(tmp_path: Path) -> None:
+    options = ["--no-tls-probe", "--tls-timeout", "1"]
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert result.exit_code == 2
+    assert "--no-tls-probe excludes" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+
+
+@pytest.mark.behaviour
+def test_capture_stops_before_the_page_without_ca_certificates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def empty() -> None:
+        raise TrustStoreError("no CA certificates")
+
+    def never(*_: object, **__: object) -> None:
+        raise AssertionError("the page was loaded")
+
+    monkeypatch.setattr("hartography.cli.load_trust_store", empty)
+    monkeypatch.setattr("hartography.cli.capture", never)
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 1
+    assert "no CA certificates" in result.stderr
+    assert "--no-tls-probe" in result.stderr

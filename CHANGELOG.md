@@ -22,6 +22,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture` makes its own TLS handshakes with the page's HTTPS servers, at the address
+  Chromium used, and shows the result in the `PROBE` column: days until the certificate expires, or
+  why it is not valid (expired, not yet valid, self-signed, unknown issuer, name mismatch), or how
+  the connection failed. The summary JSON gains `tls_probes` (the trust store and how the probes
+  ended) and, per host, `tls_probes`: issuer and its organization, validity, number of SAN entries,
+  negotiated version and whether TLS 1.2 and 1.3 are accepted. Chromium's `tls` is unchanged.
+  Servers whose certificate Chromium rejected are included. Validation uses OpenSSL's default trust
+  store, not Chromium's; without CA certificates the command stops before loading the page. **This
+  opens one to three extra connections to each server**; `--no-tls-probe` turns it off and
+  `--tls-timeout` sets the wait.
 - `hartography capture` looks up the DNS of every host of the page through the system's resolver,
   Cloudflare, Google and Quad9: the CNAME chain, A and AAAA records with their TTLs, and the
   zone that holds the name with its nameservers. It prints a DNS table and says whether the

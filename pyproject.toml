@@ -19,6 +19,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    "cryptography>=44",
     "dnspython>=2.7",
     "originet>=1.1.0,<1.2",
     "playwright==1.66.0",
@@ -38,7 +39,6 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "cryptography>=44",
     "mypy>=1.15",
     "pre-commit>=4.2",
     "pytest>=8.3",

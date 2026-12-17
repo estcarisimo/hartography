@@ -6,7 +6,7 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
 reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with AS,
-organization and DNS lookups) exist; the report does not yet.
+organization and DNS lookups, and TLS probes) exist; the report does not yet.
 
 ## Layout
 
@@ -19,11 +19,13 @@ organization and DNS lookups) exist; the report does not yet.
 | `src/hartography/as2org.py` | Downloads, caches and reads CAIDA AS2Org (AS → organization) |
 | `src/hartography/routing.py` | IP → AS with `originet`; requests and bytes per organization |
 | `src/hartography/dns.py` | CNAME chain, A, AAAA, TTLs and zone of each host, per resolver |
+| `src/hartography/tls.py` | Own TLS handshakes: certificate, validation and versions per server |
 | `src/hartography/summary.py` | Summary JSON and the terminal tables |
-| `tests/sites.py` | Local HTTP and HTTPS sites (throwaway CA) for capture tests |
+| `tests/sites.py` | Local HTTP, HTTPS and TLS servers with throwaway CAs |
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
 | `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
+| `docs/` | Reference pages that the README links to |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
@@ -57,12 +59,15 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   together. Dependabot opens them as separate PRs; the `lint` CI job fails until both match,
   because the image's browsers belong to one Playwright version.
 - Tests do not reach the Internet. Pages under test are served locally. `conftest.py` replaces
-  `hartography.cli.load_routing` with synthetic data, and the CLI's default resolvers with a
-  local DNS server, in every test.
+  `hartography.cli.load_routing` with synthetic data, the CLI's default resolvers with a local DNS
+  server, and every TLS probe that would leave the machine with one to a local server, in every
+  test.
 - Attribution is per HAR entry, by the entry's own server address, never by a later DNS lookup.
   What the data does not say is reported as unknown; the README has the rule.
 - DNS results describe DNS only. No resolver stands in for another: each failure is recorded for
   the resolver it happened to.
+- `tls` in the summary is what Chromium saw; `tls_probes` is Hartography's own handshake. Never fill
+  one from the other. A certificate that fails validation is described, never reported as valid.
 - CAIDA data never goes into the repository or the image: its terms grant use, not
   redistribution.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.

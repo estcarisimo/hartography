@@ -1,14 +1,23 @@
 """Shared pytest configuration."""
 
+import datetime as dt
+import socket
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.x509.oid import NameOID
 from nameservers import Nameserver, serve_dns
 from routing_data import synthetic_routing
-from sites import serve
+from sites import LocalServer, issue, serve, serve_tls
+
+from hartography import tls
+from hartography.tls import ProbeTarget, TrustStore, load_trust_store
 
 KINDS = frozenset({"math", "behaviour"})
+LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -81,3 +90,43 @@ def local_dns_in_the_cli(monkeypatch: pytest.MonkeyPatch, example_nameserver: Na
     """Give the CLI a local DNS server instead of the system's and the public ones."""
     resolvers = (example_nameserver.resolver("local"),)
     monkeypatch.setattr("hartography.cli.default_resolvers", lambda: resolvers)
+
+
+@pytest.fixture(scope="session")
+def example_ca(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[LocalServer, Path]]:
+    """Local TLS server for the names below example.test, and the file with its CA."""
+    directory = tmp_path_factory.mktemp("example-ca")
+    now = dt.datetime.now(tz=dt.UTC).replace(microsecond=0)
+    valid_from, valid_to = now - dt.timedelta(days=1), now + dt.timedelta(days=30)
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Example CA")])
+    ca = issue(ca_name, issuer=None, ca=True, valid_from=valid_from, valid_to=valid_to)
+    leaf = issue(
+        x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "example.test")]),
+        issuer=ca,
+        extensions=[x509.SubjectAlternativeName([x509.DNSName("*.example.test")])],
+        valid_from=valid_from,
+        valid_to=valid_to,
+    )
+    ca_file = directory / "ca.pem"
+    ca_file.write_bytes(ca.certificate.public_bytes(serialization.Encoding.PEM))
+    with serve_tls(leaf.write(directory / "leaf.pem")) as server:
+        yield server, ca_file
+
+
+@pytest.fixture(autouse=True)
+def local_tls_probes(monkeypatch: pytest.MonkeyPatch, example_ca: tuple[LocalServer, Path]) -> None:
+    """Send every TLS probe that would leave this machine to a local server instead."""
+    server, ca_file = example_ca
+    connect = tls._connect
+
+    def connect_locally(target: ProbeTarget, ip: str | None, timeout: float) -> socket.socket:
+        address = ip or target.server_name
+        if address in LOOPBACK:
+            return connect(target, ip, timeout)
+        return connect(ProbeTarget(target.host, server.port), "127.0.0.1", timeout)
+
+    def load_local_trust_store() -> TrustStore:
+        return load_trust_store(ca_file)
+
+    monkeypatch.setattr(tls, "_connect", connect_locally)
+    monkeypatch.setattr("hartography.cli.load_trust_store", load_local_trust_store)

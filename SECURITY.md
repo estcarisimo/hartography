@@ -54,6 +54,13 @@ before public disclosure.
   Hosts that are IP addresses and names under `localhost` are not looked up. URLs, paths and
   page content are never sent. `--dns-resolver` replaces the list, so `--dns-resolver system`
   asks only the system's own resolver.
+- Unless `--no-tls-probe` is given, `hartography capture` opens one to three extra TCP connections
+  to each HTTPS server the page used, after the page has loaded, and makes a TLS handshake on each.
+  The server sees the same address as for the page load, and anyone on the path can see the host
+  name (SNI). No HTTP request is sent. Some of these handshakes accept any certificate, in order to
+  describe the ones that fail validation; nothing is sent over them. If Chromium rejected a
+  server's certificate, its host name is resolved again with the system's resolver, even with
+  `--no-dns`.
 - It sends no telemetry.
 
 ## What is in place
