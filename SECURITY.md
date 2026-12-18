@@ -79,6 +79,7 @@ before public disclosure.
   security updates, secret scanning with push protection, and private vulnerability reporting
   are enabled.
 - Container: official Playwright base image pinned by tag and digest, non-root user,
-  Chromium's sandbox on.
+  Chromium's sandbox on. Only `.github/workflows/publish.yml` pushes the image, from `main` or a
+  `v*` tag, with a build provenance attestation for each manifest.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.

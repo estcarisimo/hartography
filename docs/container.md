@@ -9,9 +9,9 @@ the image to `ghcr.io/estcarisimo/hartography`. Each push holds one manifest for
 | Tag | Points to | Moves |
 | --- | --- | --- |
 | `main` | The newest commit on `main` | Yes, on every push to `main` |
-| `sha-<commit>` | One commit, by the first 7 characters of its hash | No |
+| `sha-<commit>` | One commit on `main`, by the first 7 characters of its hash | No |
 | `<version>`, such as `0.1.0` | A release tag `v<version>` | No |
-| `latest` | The newest release whose version has no suffix such as `.dev0` or `rc1` | Yes |
+| `latest` | The release published last whose version has no suffix such as `.dev0` or `rc1` | Yes |
 
 There is no release yet. Until the first one, only `main` and `sha-<commit>` exist, and
 `docker pull ghcr.io/estcarisimo/hartography` without a tag fails. Pull requests never publish.
