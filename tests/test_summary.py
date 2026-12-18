@@ -50,7 +50,7 @@ from hartography.tls import (
     TlsReport,
     ValidationFailure,
 )
-from hartography.walk import Robots, RobotsOutcome
+from hartography.walk import LinkSkip, Robots, RobotsOutcome
 
 TLS = TlsDetails(
     protocol="TLS 1.3",
@@ -577,3 +577,14 @@ def test_build_summary_with_a_walk() -> None:
         "rules": 1,
     }
     assert "?id=" not in json.dumps(summary)
+
+
+@pytest.mark.behaviour
+def test_format_walk_counts_links_to_cdn_cgi() -> None:
+    walk = synthetic_walk(1)
+    walk.skipped[LinkSkip.CDN_CGI] = 3
+    lines = format_walk(walk).splitlines()
+    assert lines[3] == (
+        "links skipped: 31 to other sites, 2 disallowed by robots.txt, "
+        "3 to Cloudflare's /cdn-cgi/, 4 to a fragment"
+    )

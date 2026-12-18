@@ -432,7 +432,7 @@ def test_a_walk_visits_each_page_of_the_site_once_breadth_first(tmp_path: Path) 
         ("b/loop", 2, 200),
     ]
     assert walk.pages[4].error == "ERR_HTTP_RESPONSE_CODE_FAILURE"
-    assert walk.pages[0].links == 11
+    assert walk.pages[0].links == 13
     assert walk.stopped_by is StopReason.DEPTH
     assert walk.not_visited == {NotVisited.DEPTH: 1}
     assert walk.skipped == {
@@ -441,8 +441,10 @@ def test_a_walk_visits_each_page_of_the_site_once_breadth_first(tmp_path: Path) 
         LinkSkip.OTHER_ORIGIN: 1,
         LinkSkip.ROBOTS_TXT: 1,
         LinkSkip.DOWNLOAD: 1,
+        LinkSkip.CDN_CGI: 2,
     }
     assert walk.robots is not None and walk.robots.outcome is RobotsOutcome.PARSED
+    assert not [path for path in log if path.startswith("/cdn-cgi/")]
     documents = [path for path in log if not path.endswith((".css", ".ico"))]
     assert documents == [
         "/",
@@ -674,3 +676,19 @@ def test_a_walk_reads_no_links_of_a_page_that_redirected_to_a_disallowed_url(
         "page",
     ]
     assert "/private/more" not in log
+
+
+@pytest.mark.behaviour
+def test_an_entry_page_under_cdn_cgi_is_still_loaded(tmp_path: Path) -> None:
+    pages = {
+        "/cdn-cgi/start": Page(200, '<a href="/a">a</a> <a href="/cdn-cgi/other">other</a>'),
+        "/a": Page(200),
+    }
+    log: list[str] = []
+    with serve_pages(pages, log) as url:
+        result = capture(f"{url}cdn-cgi/start", tmp_path / "site.har", settle=0, depth=1, pause=0)
+    assert result.page_status == 200
+    assert result.walk is not None
+    assert [page.status for page in result.walk.pages] == [200, 200]
+    assert result.walk.skipped == {LinkSkip.CDN_CGI: 1}
+    assert "/cdn-cgi/other" not in log

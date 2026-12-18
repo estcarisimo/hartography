@@ -30,7 +30,8 @@ kept.
   string or fragment, and `query_removed` says whether one was left out. The path stays, so check
   it before you share the summary: some sites put a token in the path. `stopped_by` is `depth`,
   `max_pages`, `too_many_requests` or `null`. `not_visited` and `links_skipped` count what was left
-  out, with every reason and zeros included.
+  out, with every reason and zeros included. A summary written before the `cdn_cgi` reason was added
+  has no `cdn_cgi` key, and `hartography report` reads it as zero.
 - **Every other field adds up all the pages.** With a walk, the hosts, organizations, providers,
   control, DNS and TLS probes cover every page that was loaded. `url`, `final_url` and
   `page_status` are those of the first page, and keep its query string.

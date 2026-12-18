@@ -32,11 +32,18 @@ when all of these are true:
 - The link has the same origin as the first page after its redirects: the same scheme, host name and
   port. `example.com` and `www.example.com` are different sites, and so are `http://example.com` and
   `https://example.com`.
+- The path does not start with `/cdn-cgi/`.
 - The site's `robots.txt` allows it.
 
 The origin rule needs no list of public suffixes, and it keeps out subdomains that another company
 runs for the site, such as a shop or a status page. Those subdomains still count when a page that
 was loaded requests something from them.
+
+Cloudflare adds `/cdn-cgi/` to every site it proxies, and Cloudflare serves those paths, not the
+site. Its [documentation of the endpoint](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/)
+says that crawlers mistake those paths for the site's content and advises `Disallow: /cdn-cgi/`.
+Hartography skips them even when `robots.txt` does not. The match is literal and case-sensitive.
+The first page is loaded even if its path is under `/cdn-cgi/`, because you asked for it by name.
 
 Each page is loaded once. Two links lead to the same page when they differ only in the case of the
 scheme or the host, a default port (`:443`, `:80`) or the fragment. A different query string is a
