@@ -17,6 +17,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Changed
 
+- The container image no longer holds uv's download cache, 205 MB unpacked. Its compressed size went
+  from 1.29 GB to 1.22 GB on `linux/amd64` and from 1.27 GB to 1.20 GB on `linux/arm64`.
 - The README is shorter. Its reference detail is in `docs/`: options, AS and organization
   attribution, DNS lookups, TLS probes, output files and the Chromium sandbox. The hint for a
   sandbox that cannot start names `docs/chromium-sandbox.md`.
