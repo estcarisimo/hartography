@@ -46,6 +46,26 @@ jobs:
           echo "pyproject.toml: playwright==${pin}; Dockerfile: v${tag}"
           test -n "$pin" && test "$pin" = "$tag"
 
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Build the site, with every warning an error
+        run: |
+          uv run --locked --only-group docs mkdocs build --strict
+          test -s site/llms.txt
+          test -s site/llms-full.txt
+      - name: context7.json follows Context7's schema
+        run: uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
+
   typecheck:
     name: typecheck
     runs-on: ubuntu-latest

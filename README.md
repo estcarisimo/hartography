@@ -15,11 +15,13 @@ papers came from the original tools, not from this package.
 [![CI](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml/badge.svg)](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/estcarisimo/hartography/blob/main/LICENSE)
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
-> HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](CHANGELOG.md).
+> HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md).
+
+The [documentation site](https://estcarisimo.github.io/hartography/) has every page of `docs/`.
 
 ## ✨ Features
 
@@ -43,6 +45,7 @@ papers came from the original tools, not from this package.
   DNS resolvers. Its [TLS probes](docs/tls.md) open extra connections to the page's HTTPS servers
   unless you pass `--no-tls-probe`.
 
+<!-- site: install start -->
 ## 🚀 Quick Start
 
 ### Installation
@@ -84,7 +87,7 @@ With pip, run the commands below without `uv run`.
   as on a minimal Ubuntu image, install the `libatomic1` package first.
 - A non-root user that may create user namespaces, for Chromium's sandbox. Ubuntu 23.10 and later
   need [one more step](docs/chromium-sandbox.md#ubuntu-2310-and-later-without-docker).
-- Or only Docker, if you use the [container image](#-docker-usage).
+- Or only Docker, if you use the [container image](docs/container.md).
 
 ## 📖 Usage
 
@@ -162,14 +165,16 @@ The image runs as the non-root `pwuser` of the Playwright base image, or as the 
 Without the volume each run downloads the data again. The cached files belong to the user who
 downloaded them, so use one volume per `--user`.
 
+<!-- site: install end -->
+
 ## 🏗️ Architecture
 
-The code is in `src/hartography/`. The [layout table in AGENTS.md](AGENTS.md#layout) says what each
+The code is in `src/hartography/`. The [layout table in AGENTS.md](https://github.com/estcarisimo/hartography/blob/main/AGENTS.md#layout) says what each
 file does.
 
 ## 🧪 Development
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the development setup, the tests and the checks that CI runs.
+[CONTRIBUTING.md](https://github.com/estcarisimo/hartography/blob/main/CONTRIBUTING.md) has the development setup, the tests and the checks that CI runs.
 
 ## 📊 Example Output
 
@@ -244,24 +249,24 @@ headers point to bunny.net, and another header to Google. CDN77 counts as the pr
 
 ## 🤝 Contributing
 
-Contributions are welcome. Please read the [Contributing Guidelines](CONTRIBUTING.md) for what a
+Contributions are welcome. Please read the [Contributing Guidelines](https://github.com/estcarisimo/hartography/blob/main/CONTRIBUTING.md) for what a
 pull request needs.
 
 ### Project Documentation
 
 | Document | Contents |
 | --- | --- |
-| [CHANGELOG.md](CHANGELOG.md) | What changed, release by release |
-| [AGENTS.md](AGENTS.md) | Guidance for AI coding agents working in this repo |
-| [SECURITY.md](SECURITY.md) | How to report a vulnerability, and what the tool does |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
-| [.github/REVIEW.md](.github/REVIEW.md) | The checklist every pull request is reviewed against |
+| [CHANGELOG.md](https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md) | What changed, release by release |
+| [AGENTS.md](https://github.com/estcarisimo/hartography/blob/main/AGENTS.md) | Guidance for AI coding agents working in this repo |
+| [SECURITY.md](https://github.com/estcarisimo/hartography/blob/main/SECURITY.md) | How to report a vulnerability, and what the tool does |
+| [CODE_OF_CONDUCT.md](https://github.com/estcarisimo/hartography/blob/main/CODE_OF_CONDUCT.md) | Community standards |
+| [.github/REVIEW.md](https://github.com/estcarisimo/hartography/blob/main/.github/REVIEW.md) | The checklist every pull request is reviewed against |
 
 ## 📝 Citation
 
 If you use Hartography in your research, please cite it and the IMC 2024 and PAM 2026
 papers its method follows. GitHub's "Cite this repository" button reads
-[`CITATION.cff`](CITATION.cff).
+[`CITATION.cff`](https://github.com/estcarisimo/hartography/blob/main/CITATION.cff).
 
 ```bibtex
 @software{carisimo2026hartography,
@@ -298,7 +303,7 @@ papers its method follows. GitHub's "Cite this repository" button reads
 
 ## 📄 License
 
-Hartography is released under the [MIT License](LICENSE).
+Hartography is released under the [MIT License](https://github.com/estcarisimo/hartography/blob/main/LICENSE).
 
 ## 🔗 Related Resources
 
@@ -309,8 +314,9 @@ Hartography is released under the [MIT License](LICENSE).
 
 ## 🙏 Acknowledgments
 
-The measurements this tool will report follow our work on government web hosting, in the two
-papers under [Citation](#-citation). Captures run on
+The measurements this tool will report follow our work on government web hosting, in the
+[IMC 2024](https://doi.org/10.1145/3646547.3688447) and
+[PAM 2026](https://doi.org/10.1007/978-3-032-18268-5_4) papers. Captures run on
 [Playwright](https://playwright.dev/python/) and Chromium.
 
 AS numbers and organizations come from two CAIDA datasets, used under CAIDA's

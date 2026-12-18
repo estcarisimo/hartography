@@ -1,0 +1,34 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Hartography",
+  "description": "Loads a website in headless Chromium, saves a sanitized HAR, and reports where it is hosted: the AS, organization, CDN or cloud and controlling network behind each request, with DNS records and TLS certificates of each host.",
+  "folders": [
+    "docs"
+  ],
+  "excludeFolders": [
+    "tests",
+    "src",
+    "security",
+    "site",
+    "build",
+    "dist",
+    "out",
+    ".venv"
+  ],
+  "excludeFiles": [
+    "index.md",
+    "install.md",
+    "changelog.md",
+    "citing.md",
+    "contributing.md",
+    "security.md"
+  ],
+  "rules": [
+    "Chromium always runs with its sandbox on, and no option turns it off. Never add --no-sandbox. In Docker pass --ipc=host --security-opt seccomp=seccomp-chromium.json. The image holds that profile at /usr/share/hartography/seccomp-chromium.json.",
+    "Requests and bytes are attributed per HAR entry, by the server address Chromium recorded for it, never by a DNS lookup. The DNS table describes DNS only. A CDN or cloud comes from the address's origin AS. Names and headers only suggest one.",
+    "<host>.summary.json holds the full data. hartography report builds the HTML and PDF from it alone, offline, and shows only the first rows of long lists. In the summary, tls is what Chromium saw. tls_probes is Hartography's own handshake.",
+    "capture --depth N follows only <a> and <area> links of the first page's exact origin and honors robots.txt. It loads at most --max-pages pages (10), waits --pause seconds (5, at least 1) before each, stops on a 429, and never submits a form or logs in.",
+    "CAIDA's prefix-to-AS and AS2Org data, about 10 MB, are downloaded at run time into ~/.cache/hartography, or /cache in the image. They are never in the repository or the image. --routing-offline uses only the cache. --no-routing skips the lookups.",
+    "The package is not on PyPI yet. Install from a clone with uv sync --locked, then uv run playwright install chromium, or run ghcr.io/estcarisimo/hartography:main. There is no latest image tag until the first release."
+  ]
+}

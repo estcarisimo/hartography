@@ -1,0 +1,98 @@
+site_name: Hartography
+site_description: Load a website in Chromium, capture its HAR, and report where it is hosted
+site_url: https://estcarisimo.github.io/hartography/
+repo_url: https://github.com/estcarisimo/hartography
+repo_name: estcarisimo/hartography
+edit_uri: edit/main/docs/
+copyright: MIT License. Esteban Carisimo and contributors.
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+nav:
+  - Home: index.md
+  - Install and first capture: install.md
+  - Using Hartography:
+      - Commands and options: options.md
+      - Output files: output.md
+      - The report: report.md
+      - Walking internal pages: walk.md
+  - How it decides:
+      - AS numbers and organizations: attribution.md
+      - Providers and control: providers-and-control.md
+      - DNS lookups: dns.md
+      - TLS probes: tls.md
+  - Running it:
+      - Container image: container.md
+      - Chromium sandbox: chromium-sandbox.md
+  - Project:
+      - Changelog: changelog.md
+      - How to cite: citing.md
+      - Contributing: contributing.md
+      - Security: security.md
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+plugins:
+  - search
+  - include-markdown:
+      rewrite_relative_urls: true
+  - llmstxt:
+      markdown_description: >
+        Hartography is a Python CLI that loads a website in headless Chromium with
+        Playwright, saves a sanitized HAR, and reports where the site is hosted: the AS
+        and organization behind each request's server address, the CDN or cloud that
+        served it, who controls that network, the DNS records of each host, and the TLS
+        certificate of each HTTPS server. It writes a summary JSON and a one-page report
+        as HTML and PDF.
+      full_output: llms-full.txt
+      sections:
+        Start:
+          - index.md: What Hartography does and an example capture
+          - install.md: Install from a clone or use the container image, then capture a page
+        Using Hartography:
+          - options.md: Every command and option, with defaults and exit codes
+          - output.md: What the HAR and the summary JSON hold
+          - report.md: What the HTML and PDF report show
+          - walk.md: capture --depth, robots.txt and the limits of a walk
+        How it decides:
+          - attribution.md: How requests are attributed to AS numbers and organizations
+          - providers-and-control.md: CDN and cloud rules and control categories
+          - dns.md: Resolvers, the DNS table and its outcomes
+          - tls.md: Hartography's own TLS handshakes and the trust store
+        Running it:
+          - container.md: Image tags, digests, the seccomp profile and CI checks
+          - chromium-sandbox.md: What Chromium's sandbox needs in Docker and on Ubuntu
+        Project:
+          - changelog.md: Release history
+          - citing.md: How to cite Hartography and its papers
+          - contributing.md: Development setup and pull requests
+          - security.md: Reporting a vulnerability

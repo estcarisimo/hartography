@@ -29,7 +29,23 @@ uv export --locked --no-emit-project --output-file /tmp/requirements.txt
 uvx pip-audit==2.10.1 --strict --require-hashes --disable-pip -r /tmp/requirements.txt
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
+uv run --locked --only-group docs mkdocs build --strict
+uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
 ```
+
+## Documentation site
+
+`mkdocs.yml` builds the site from `docs/`. The home, install, changelog, citing, contributing and
+security pages include files at the repository root, so edit those files, not the pages. A link to
+a file outside `docs/` must be a full GitHub URL. A broken link or anchor fails `--strict`. Preview
+the site at `http://127.0.0.1:8000/hartography/`:
+
+```bash
+uv run --locked --only-group docs mkdocs serve
+```
+
+The `llmstxt` plugin writes `llms.txt` and `llms-full.txt` into the site on every build. A new page
+goes in `nav` and in the plugin's `sections` in `mkdocs.yml`.
 
 ## Tests
 

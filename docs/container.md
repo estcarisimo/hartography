@@ -1,6 +1,6 @@
 # Container image
 
-The publish workflow, [`.github/workflows/publish.yml`](../.github/workflows/publish.yml), pushes
+The publish workflow, [`.github/workflows/publish.yml`](https://github.com/estcarisimo/hartography/blob/main/.github/workflows/publish.yml), pushes
 the image to `ghcr.io/estcarisimo/hartography`. Each push holds one manifest for `linux/amd64` and
 `linux/arm64`. Docker picks the one that matches the host. A Raspberry Pi needs a 64-bit OS.
 
@@ -33,7 +33,7 @@ names the multi-arch manifest.
 
 ## The seccomp profile
 
-Chromium's sandbox needs the seccomp profile [`security/seccomp-chromium.json`](../security/seccomp-chromium.json)
+Chromium's sandbox needs the seccomp profile [`security/seccomp-chromium.json`](https://github.com/estcarisimo/hartography/blob/main/security/seccomp-chromium.json)
 on the host, because Docker reads it before the container starts. See
 [Chromium sandbox](chromium-sandbox.md). The image holds a copy of the profile from the same
 commit, at `/usr/share/hartography/seccomp-chromium.json`. Copy it out of the image you run:
@@ -53,7 +53,7 @@ architecture: `ubuntu-24.04` for `linux/amd64` and `ubuntu-24.04-arm` for `linux
 start Chromium with `doctor`, capture `example.com`, write its report without a network, and look
 up organizations with CAIDA's data when CAIDA can be reached.
 
-The offline checks are in [`.github/scripts/check-image.sh`](../.github/scripts/check-image.sh).
+The offline checks are in [`.github/scripts/check-image.sh`](https://github.com/estcarisimo/hartography/blob/main/.github/scripts/check-image.sh).
 They include that no file in the image has the name of a CAIDA dataset and that `/cache` is
 empty. CAIDA's terms do not allow redistribution of its data, so the image downloads it at run
 time into the `/cache` volume.
