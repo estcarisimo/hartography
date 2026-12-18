@@ -3,7 +3,7 @@
 `hartography capture` answers two more questions about each request: which CDN or cloud served it,
 and who controls the network behind it. Both answers rest on the
 [AS of the address that answered](attribution.md) and on a list that ships with Hartography,
-[`networks.toml`](../src/hartography/networks.toml). What the list does not cover is reported as
+[`networks.toml`](https://github.com/estcarisimo/hartography/blob/main/src/hartography/networks.toml). What the list does not cover is reported as
 unknown or not classified. With `--no-routing`, neither is computed.
 
 ## Providers

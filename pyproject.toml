@@ -31,7 +31,9 @@ dependencies = [
 hartography = "hartography.cli:app"
 
 [project.urls]
+Documentation = "https://estcarisimo.github.io/hartography/"
 Repository = "https://github.com/estcarisimo/hartography"
+Issues = "https://github.com/estcarisimo/hartography/issues"
 Changelog = "https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md"
 
 [build-system]
@@ -45,6 +47,12 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.1",
     "ruff>=0.11",
+]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-include-markdown-plugin>=7",
+    "mkdocs-llmstxt>=0.5",
+    "mkdocs-material>=9.5",
 ]
 
 [tool.ruff]
@@ -76,3 +84,6 @@ markers = [
 source = ["hartography"]
 concurrency = ["thread", "greenlet"]
 patch = ["subprocess"]
+
+[tool.uv]
+override-dependencies = ["mdformat>=1"]

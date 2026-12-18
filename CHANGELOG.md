@@ -34,6 +34,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- A documentation site at https://estcarisimo.github.io/hartography/, built from `docs/` with MkDocs
+  and deployed from `main`. It has `llms.txt` and `llms-full.txt` for language models, generated on
+  every build. `context7.json` tells Context7 what to index and gives coding agents rules about the
+  tool. `pyproject.toml` links the site and the issue tracker.
 - A walk (`capture --depth`) no longer follows links whose path starts with `/cdn-cgi/`, which
   Cloudflare serves on every site it proxies. A capture of a Cloudflare site spent one of its page
   slots on `/cdn-cgi/content`. The summary counts these links as `cdn_cgi` in `links_skipped`, and

@@ -42,7 +42,10 @@ and `report` exist.
 | `.github/workflows/publish.yml` | Pushes the multi-arch image to `ghcr.io/estcarisimo/hartography` from `main` and `v*` tags |
 | `.github/scripts/check-image.sh` | Offline checks of a built image, shared by CI and the publish workflow |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image |
+| `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image. Its other pages include root files for the site |
+| `mkdocs.yml` | The documentation site; its `llmstxt` plugin writes `llms.txt` and `llms-full.txt` |
+| `context7.json` | Context7's index of `docs/` and the rules it gives to coding agents |
+| `.github/workflows/pages.yml` | Builds the site from `main` and deploys it to GitHub Pages |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -55,6 +58,7 @@ uv run mypy
 uv run pytest
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
+uv run --locked --only-group docs mkdocs build --strict
 ```
 
 ## Conventions
@@ -102,6 +106,7 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
 - The image holds `security/seccomp-chromium.json` at `/usr/share/hartography/`, so a user without a
   clone runs the profile of the same commit. Change the profile in `security/` only.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.
+- A rule in `context7.json` states a fact of `main`. Change it with the code or doc it describes.
 - The README stays short: what a newcomer needs up to a first capture. Reference detail goes in
   `docs/`, one topic per file, linked from the README.
 - Every documented command is run before it is written down; example output is a real capture.

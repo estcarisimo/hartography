@@ -8,8 +8,8 @@ host.
 ## Docker
 
 The default seccomp profile blocks user namespaces. Pass
-[`security/seccomp-chromium.json`](../security/seccomp-chromium.json), as in
-[Docker Usage](../README.md#-docker-usage). The image holds the same file at
+[`security/seccomp-chromium.json`](https://github.com/estcarisimo/hartography/blob/main/security/seccomp-chromium.json), as in
+[Docker Usage](https://github.com/estcarisimo/hartography/blob/main/README.md#-docker-usage). The image holds the same file at
 `/usr/share/hartography/seccomp-chromium.json`, so you can copy it out without a clone; see
 [Container image](container.md#the-seccomp-profile). It is Docker's default profile
 ([moby/profiles `seccomp/v0.3.0`](https://github.com/moby/profiles/blob/seccomp/v0.3.0/seccomp/default.json))
