@@ -74,6 +74,7 @@ h2 { font-size: 1rem; margin-bottom: .35rem; }
 small, .note, .meta, footer { color: var(--soft); font-size: .88rem; }
 small { font-weight: 400; }
 code { font-family: ui-monospace, "Liberation Mono", Menlo, monospace; font-size: .95em; }
+.walk { margin-top: .4rem; }
 .kicker { color: var(--soft); font-size: .88rem; font-weight: 600; }
 .notice { border: 2px solid var(--caution); background: var(--caution-page); border-radius: 6px; padding: .6rem .9rem; margin-bottom: 1rem; }
 .notice.alarm { border-width: 4px; border-color: var(--alarm); background: var(--alarm-page); }
@@ -146,6 +147,7 @@ Chromium reported no HTTP status for the page. It may be an error page instead o
 <p class="meta">
 Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 · {% if report.page_status is none %}page status unknown{% else %}HTTP {{ report.page_status }}{% endif %}
+{% if report.walk %} · {{ report.walk.pages | count('page') }}, to depth {{ report.walk.max_depth }}{% endif %}
 
 · {{ report.browser | short(40) }} · hartography {{ report.captured_with | short(40) }}
 · DNS resolvers: {{ 'none, off' if report.resolvers is none else report.resolvers | join(', ') }}
@@ -160,12 +162,16 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 <div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
 {% endfor %}
 </dl>
+{% if report.walk %}
+<p class="note walk">These numbers cover {{ report.walk.pages | count('page') }}{% if report.walk.origin %} of {{ report.walk.origin | short(80) }}{% endif %}: the entry page and the pages its links led to, to depth {{ report.walk.max_depth }}, at most {{ report.walk.max_pages }}, {{ '%g' | format(report.walk.pause) }} s apart. Results: {{ report.walk.results | short(200) }}. {{ report.walk.stop }}{% if report.walk.robots %} {{ report.walk.robots | capitalize }}.{% endif %}{% if report.walk.not_visited %} Not loaded: {{ report.walk.not_visited }}.{% endif %}{% if report.walk.skipped %} Not followed: {{ report.walk.skipped }}.{% endif %} Each page is listed in <code>{{ report.source | short(80) }}</code>.</p>
+{% endif %}
 {% if report.organizations is none %}
 <div class="pair">
 <section>
 <h2>Organizations, providers and control</h2>
 <p>Not looked up. The capture ran with <code>--no-routing</code>.</p>
 </section>
+<div>
 {{ protocols() }}
 </div>
 {% else %}
@@ -226,7 +232,7 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 {% endfor %}
 </tbody>
 </table>
-<p class="note">The page's host comes first, then the hosts that sent the most bytes.{% if report.hosts.omitted %} {{ report.hosts.omitted | count('more host') }}, with {{ report.omitted_byte_share | percent }} of the bytes, in <code>{{ report.source | short(80) }}</code>.{% endif %}</p>
+<p class="note">The {{ 'entry ' if report.walk }}page's host comes first, then the hosts that sent the most bytes.{% if report.hosts.omitted %} {{ report.hosts.omitted | count('more host') }}, with {{ report.omitted_byte_share | percent }} of the bytes, in <code>{{ report.source | short(80) }}</code>.{% endif %}</p>
 </section>
 {% if report.dns is none %}
 <section>

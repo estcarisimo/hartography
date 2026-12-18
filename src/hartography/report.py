@@ -11,15 +11,23 @@ from urllib.parse import urlsplit
 
 from hartography import __version__
 from hartography.as2org import UpdateCheck
-from hartography.capture import SCHEMES
 from hartography.control import Control, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, PUBLIC_RESOLVERS
 from hartography.providers import EvidenceKind, ProviderBasis
 from hartography.routing import Attribution
-from hartography.summary import FIRST_ERROR_STATUS, KIND_NAMES, SCHEMA_VERSION
+from hartography.summary import KIND_NAMES, SCHEMA_VERSION
 from hartography.tls import ProbeOutcome, ValidationFailure
+from hartography.walk import (
+    FIRST_ERROR_STATUS,
+    LinkSkip,
+    NotVisited,
+    RobotsOutcome,
+    StopReason,
+    display_url,
+)
 
 SUMMARY_SUFFIX = ".summary.json"
+SCHEMAS = (1, SCHEMA_VERSION)
 
 MAX_SHARES = 5
 MAX_HOSTS = 10
@@ -76,6 +84,29 @@ VALIDATION_FAILURES = {
     ValidationFailure.UNKNOWN_ISSUER: "issuer not trusted",
     ValidationFailure.NAME_MISMATCH: "for another name",
     ValidationFailure.OTHER: "rejected",
+}
+STOPS = {
+    StopReason.DEPTH: "It stopped at the depth limit.",
+    StopReason.MAX_PAGES: "It stopped at the page cap.",
+    StopReason.TOO_MANY_REQUESTS: "It stopped when the site answered 429 Too Many Requests.",
+}
+NOT_VISITED = {
+    NotVisited.DEPTH: "beyond the depth",
+    NotVisited.MAX_PAGES: "over the cap",
+    NotVisited.STOPPED: "left at the stop",
+}
+SKIPPED = {
+    LinkSkip.OTHER_ORIGIN: "to other sites",
+    LinkSkip.ROBOTS_TXT: "disallowed by robots.txt",
+    LinkSkip.NOT_HTTP: "not HTTP",
+    LinkSkip.FRAGMENT: "to a fragment",
+    LinkSkip.DOWNLOAD: "downloads",
+    LinkSkip.MALFORMED: "malformed",
+}
+ROBOTS = {
+    RobotsOutcome.PARSED: "robots.txt was read and followed",
+    RobotsOutcome.UNAVAILABLE: "the site has no robots.txt",
+    RobotsOutcome.UNREACHABLE: "robots.txt could not be read, so no other page was loaded",
 }
 PROBE_FAILURES = {
     ProbeOutcome.NAME_RESOLUTION_FAILED: "not checked: name not resolved",
@@ -360,6 +391,45 @@ class TlsSection:
 
 
 @dataclass(frozen=True)
+class WalkSection:
+    """The pages that the numbers of the report cover.
+
+    Attributes
+    ----------
+    origin : str
+        Origin whose links were followed, or an empty string if there was none.
+    max_depth, max_pages : int
+        The limits of the walk.
+    pause : float
+        Seconds between page loads.
+    pages : int
+        Pages that were loaded, the entry page included.
+    results : str
+        Pages per result, the most pages first, such as ``8 HTTP 200, 1 HTTP 404``. Results
+        that do not fit are added up at the end.
+    stop : str
+        Why the walk ended before it ran out of pages, or an empty string.
+    robots : str
+        What ``robots.txt`` did, or an empty string if it was not asked for.
+    not_visited : str
+        Pages of the site that were found and not loaded, per reason, or an empty string.
+    skipped : str
+        Links that could not lead to a page of the site, per reason, or an empty string.
+    """
+
+    origin: str
+    max_depth: int
+    max_pages: int
+    pause: float
+    pages: int
+    results: str
+    stop: str
+    robots: str
+    not_visited: str
+    skipped: str
+
+
+@dataclass(frozen=True)
 class Report:
     """Everything that a report shows. All its text is still untrusted.
 
@@ -411,6 +481,8 @@ class Report:
         DNS, or ``None`` if it was not looked up.
     tls : TlsSection or None
         Hartography's own handshakes, or ``None`` if they were not made.
+    walk : WalkSection or None
+        The pages that the numbers cover, or ``None`` if the capture loaded the page alone.
     source : str
         File name of the summary.
     """
@@ -442,6 +514,7 @@ class Report:
     omitted_byte_share: float | None
     dns: DnsSection | None
     tls: TlsSection | None
+    walk: WalkSection | None
     source: str
 
 
@@ -472,10 +545,11 @@ def load_report(path: Path) -> Report:
         raise ReportError(f"{path} is not a JSON file: {error}") from error
     if not isinstance(summary, dict) or "schema" not in summary:
         raise ReportError(f"{path} is not a Hartography summary: it has no `schema`")
-    if summary["schema"] != SCHEMA_VERSION:
+    if summary["schema"] not in SCHEMAS:
         raise ReportError(
             f"{path} has schema {summary['schema']!r}, and hartography {__version__} reads only "
-            f"schema {SCHEMA_VERSION}. Capture the page again, or use the version that wrote it."
+            f"schemas {', '.join(map(str, SCHEMAS))}. Capture the page again, or use the version "
+            "that wrote it."
         )
     try:
         return build_report(summary, path.name)
@@ -492,8 +566,8 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
     Parameters
     ----------
     summary : dict
-        A summary with the supported ``schema``, as written by
-        :func:`hartography.summary.write_summary`.
+        A summary with a supported ``schema``, as written by
+        :func:`hartography.summary.write_summary`. One of schema 1 has no ``walk``.
     source : str
         File name of the summary, which the report points to for what it leaves out.
 
@@ -502,8 +576,9 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
     Report
         What the report shows.
     """
-    url, url_cut = _display_url(summary["url"])
-    final_url, final_url_cut = _display_url(summary["final_url"])
+    url, url_cut = display_url(summary["url"])
+    final_url, final_url_cut = display_url(summary["final_url"])
+    walk = summary["walk"] if summary["schema"] >= SCHEMA_VERSION else None
     status = summary["page_status"]
     error_page = status is not None and status >= FIRST_ERROR_STATUS
     page_host = urlsplit(summary["final_url"]).hostname
@@ -532,8 +607,10 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
             tuple(routing["as_to_organization"]["incomplete_registries"]) if routing else ()
         ),
         site_country=_site_country(summary["site_country"]),
-        headline=_headline(organizations, hosts, error_page=error_page),
-        facts=_facts(summary["organizations"], organizations, hosts),
+        headline=_headline(
+            organizations, hosts, error_page=error_page, pages=len(walk["pages"]) if walk else None
+        ),
+        facts=_facts(summary["organizations"], organizations, hosts, walk),
         organizations=_fold(organizations),
         providers=_fold(_provider_rows(summary["providers"])),
         control=_fold(_control_rows(summary["control"])),
@@ -548,6 +625,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         omitted_byte_share=_byte_share(hosts[MAX_HOSTS:], hosts),
         dns=_dns_section(hosts, dns) if dns else None,
         tls=_tls_section(hosts) if summary["tls_probes"] else None,
+        walk=_walk_section(walk) if walk else None,
         source=source,
     )
 
@@ -695,27 +773,6 @@ def _first(values: Sequence[str], limit: int = 1, separator: str = ", ") -> str:
     """
     more = f" +{len(values) - limit} more" if len(values) > limit else ""
     return separator.join(values[:limit]) + more
-
-
-def _display_url(url: str) -> tuple[str, bool]:
-    """Return a URL without the parts that can hold a secret.
-
-    Parameters
-    ----------
-    url : str
-        Any URL.
-
-    Returns
-    -------
-    tuple of str and bool
-        The scheme, the host, the port and the path of an HTTP(S) URL, or only the scheme of any
-        other one, and whether a query string, a fragment or more was left out.
-    """
-    parts = urlsplit(url)
-    if parts.scheme not in SCHEMES:
-        return f"{parts.scheme}:", True
-    address = parts.netloc.rpartition("@")[2]
-    return f"{parts.scheme}://{address}{parts.path}", bool(parts.query or parts.fragment)
 
 
 def _resolver_names(dns: dict[str, Any]) -> tuple[str, ...]:
@@ -1012,9 +1069,13 @@ def _fraction(part: int, whole: int) -> float | None:
 
 
 def _headline(
-    rows: list[ShareRow] | None, hosts: list[dict[str, Any]], *, error_page: bool
+    rows: list[ShareRow] | None,
+    hosts: list[dict[str, Any]],
+    *,
+    error_page: bool,
+    pages: int | None = None,
 ) -> Headline:
-    """Answer who served most of the page.
+    """Answer who served most of the page, or of the pages of a walk.
 
     Parameters
     ----------
@@ -1024,6 +1085,8 @@ def _headline(
         The summary's hosts.
     error_page : bool
         Whether the page is an error page, which the sentence then says.
+    pages : int or None, default None
+        Pages that a walk loaded, or ``None`` if the page was loaded alone.
 
     Returns
     -------
@@ -1035,6 +1098,11 @@ def _headline(
     requests = sum(host["requests"] for host in hosts)
     page = "error page" if error_page else "page"
     everything = f"the {page}'s bytes"
+    servers = "the page's servers"
+    if pages is not None:
+        page = count(pages, "page")
+        everything = f"the bytes of {page}"
+        servers = f"the servers of {page}"
     if rows is None:
         return Headline("", f"This capture does not say who served the {page}.", "")
     if not total:
@@ -1046,7 +1114,7 @@ def _headline(
             f"The largest known organization, {known[0].name}, served "
             f"{percent(known[0].byte_share)}."
             if known
-            else "The data names no organization for any of the page's servers."
+            else f"The data names no organization for any of {servers}."
         )
         share = percent(unknown / total)
         return Headline("", f"It is not known who served {share} of {everything}.", detail)
@@ -1064,8 +1132,9 @@ def _facts(
     records: list[dict[str, Any]] | None,
     rows: list[ShareRow] | None,
     hosts: list[dict[str, Any]],
+    walk: dict[str, Any] | None = None,
 ) -> tuple[Fact, ...]:
-    """Count hosts, requests, bytes, ASes and organizations.
+    """Count pages, hosts, requests, bytes, ASes and organizations.
 
     Parameters
     ----------
@@ -1075,13 +1144,17 @@ def _facts(
         Their rows.
     hosts : list of dict
         The summary's hosts.
+    walk : dict or None, default None
+        The summary's ``walk``, or ``None`` if the page was loaded alone.
 
     Returns
     -------
     tuple of Fact
-        The counts, and the share of the three organizations with the most bytes.
+        The counts, and the share of the three organizations with the most bytes. ``Pages``
+        comes first, and only for a walk.
     """
-    facts = [
+    facts = [Fact("Pages", f"{len(walk['pages']):,}")] if walk else []
+    facts += [
         Fact("Hosts", f"{len(hosts):,}"),
         Fact("Requests", f"{sum(host['requests'] for host in hosts):,}"),
         Fact("Failed requests", f"{sum(host['failed_requests'] for host in hosts):,}"),
@@ -1098,6 +1171,69 @@ def _facts(
         Fact("Organizations", f"{len(organizations):,}"),
         Fact("Top three's bytes", percent(_total(leaders, rows, "", "").byte_share)),
     )
+
+
+def _walk_section(walk: dict[str, Any]) -> WalkSection:
+    """Gather the pages that a walk loaded, and what it left.
+
+    Parameters
+    ----------
+    walk : dict
+        The summary's ``walk``.
+
+    Returns
+    -------
+    WalkSection
+        The pages in the order they were loaded, and counts of the rest.
+    """
+    pages = walk["pages"]
+    results = Counter(_page_result(page) for page in pages).most_common()
+    shown = [f"{number:,} {name}" for name, number in results]
+    if len(shown) > MAX_REASONS:
+        rest = sum(number for _, number in results[MAX_REASONS - 1 :])
+        others = len(results) - MAX_REASONS + 1
+        shown = [*shown[: MAX_REASONS - 1], f"{rest:,} with {others} other results"]
+    robots = walk["robots_txt"]
+    not_visited = [
+        f"{count(walk['not_visited'][reason], 'page')} {text}"
+        for reason, text in NOT_VISITED.items()
+        if walk["not_visited"][reason]
+    ]
+    skipped = [
+        f"{count(walk['links_skipped'][reason], 'link')} {text}"
+        for reason, text in SKIPPED.items()
+        if walk["links_skipped"][reason]
+    ]
+    return WalkSection(
+        origin=walk["origin"] or "",
+        max_depth=walk["max_depth"],
+        max_pages=walk["max_pages"],
+        pause=walk["pause"],
+        pages=len(pages),
+        results=", ".join(shown),
+        stop=STOPS[StopReason(walk["stopped_by"])] if walk["stopped_by"] else "",
+        robots=ROBOTS[RobotsOutcome(robots["outcome"])] if robots else "",
+        not_visited=", ".join(not_visited),
+        skipped=", ".join(skipped),
+    )
+
+
+def _page_result(page: dict[str, Any]) -> str:
+    """Name how one page of a walk ended.
+
+    Parameters
+    ----------
+    page : dict
+        One of the walk's ``pages``.
+
+    Returns
+    -------
+    str
+        ``HTTP`` and the status, the error code, or ``no status``.
+    """
+    if page["error"] is not None:
+        return str(page["error"])
+    return "no status" if page["status"] is None else f"HTTP {page['status']}"
 
 
 def _conflicts(hosts: list[dict[str, Any]]) -> Shown[Conflict]:

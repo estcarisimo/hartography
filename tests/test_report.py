@@ -14,6 +14,7 @@ from report_data import (
     Server,
     make_summary,
     many_servers,
+    synthetic_walk,
 )
 
 from hartography.report import (
@@ -324,7 +325,7 @@ def test_stale_data_and_incomplete_registries_are_reported(tmp_path: Path) -> No
         ("not json", "is not a JSON file"),
         ("[]", "is not a Hartography summary"),
         ("{}", "is not a Hartography summary"),
-        ('{"schema": 2}', "has schema 2, and hartography"),
+        ('{"schema": 3}', "has schema 3, and hartography"),
         ('{"schema": "1"}', "has schema '1'"),
         ('{"schema": 1}', "is not a complete summary (KeyError"),
         ('{"schema": 1, "url": "http://[", "final_url": ""}', "is not a complete summary (Value"),
@@ -409,3 +410,49 @@ def test_percent(share: float | None, text: str) -> None:
 )
 def test_size(number: int, text: str) -> None:
     assert size(number) == text
+
+
+@pytest.mark.behaviour
+def test_a_walk_says_how_many_pages_the_numbers_cover(tmp_path: Path) -> None:
+    report = _report(tmp_path, walk=synthetic_walk(10))
+    assert report.walk is not None
+    assert report.walk.pages == 10
+    assert report.walk.results == "8 HTTP 200, 1 ERR_CONNECTION_RESET, 1 HTTP 404"
+    assert report.walk.stop == "It stopped at the page cap."
+    assert report.walk.robots == "robots.txt was read and followed"
+    assert report.walk.not_visited == "14 pages beyond the depth, 3 pages over the cap"
+    assert report.walk.skipped == (
+        "31 links to other sites, 2 links disallowed by robots.txt, 4 links to a fragment"
+    )
+    assert report.facts[0].label == "Pages" and report.facts[0].value == "10"
+    assert "of the bytes of 10 pages" in report.headline.text
+
+
+@pytest.mark.behaviour
+def test_a_capture_of_one_page_has_no_walk_and_says_the_page(tmp_path: Path) -> None:
+    report = _report(tmp_path)
+    assert report.walk is None
+    assert report.facts[0].label == "Hosts"
+    assert "of the page's bytes" in report.headline.text
+
+
+@pytest.mark.behaviour
+def test_results_that_do_not_fit_are_added_up(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path, walk=synthetic_walk(5))
+    for page, status in zip(summary["walk"]["pages"], (200, 301, 403, 500, 200), strict=True):
+        page.update(status=status, error=None)
+    report = build_report(summary, SOURCE)
+    assert report.walk is not None
+    assert report.walk.results == "2 HTTP 200, 1 HTTP 301, 2 with 2 other results"
+
+
+@pytest.mark.behaviour
+def test_a_summary_of_schema_1_is_read_as_one_page(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path)
+    summary["schema"] = 1
+    del summary["walk"]
+    path = tmp_path / SOURCE
+    path.write_text(json.dumps(summary))
+    report = load_report(path)
+    assert report.walk is None
+    assert report.facts == _report(tmp_path).facts

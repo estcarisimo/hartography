@@ -1,8 +1,11 @@
+import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from report_data import synthetic_walk
 from routing_data import synthetic_routing
 from rules_data import synthetic_rules
 
@@ -35,6 +38,7 @@ from hartography.summary import (
     format_site_country,
     format_sources,
     format_table,
+    format_walk,
     write_summary,
 )
 from hartography.tls import (
@@ -46,6 +50,7 @@ from hartography.tls import (
     TlsReport,
     ValidationFailure,
 )
+from hartography.walk import Robots, RobotsOutcome
 
 TLS = TlsDetails(
     protocol="TLS 1.3",
@@ -74,7 +79,7 @@ RESULT = CaptureResult(
 def test_build_summary() -> None:
     summary = build_summary(RESULT, HOSTS)
     assert {key: summary[key] for key in summary if key != "hosts"} == {
-        "schema": 1,
+        "schema": 2,
         "hartography": __version__,
         "browser": "chromium 160.0.8195.19",
         "url": "https://www.example.test/",
@@ -82,6 +87,7 @@ def test_build_summary() -> None:
         "page_status": 200,
         "captured_at": "2026-12-16T21:00:00+00:00",
         "har": "www.example.test.har",
+        "walk": None,
         "routing": None,
         "organizations": None,
         "rules": None,
@@ -407,7 +413,7 @@ def tls_report() -> TlsReport:
 def test_tls_probes_stay_apart_from_what_chromium_saw(tls_report: TlsReport) -> None:
     plain = build_summary(RESULT, HOSTS)
     summary = build_summary(RESULT, HOSTS, tls=tls_report)
-    assert summary["schema"] == plain["schema"] == 1
+    assert summary["schema"] == plain["schema"] == 2
     assert summary["tls_probes"] == tls_report.to_record()
     probes = [host.pop("tls_probes") for host in summary["hosts"]]
     assert [[probe["port"] for probe in host] for host in probes[:2]] == [[443, 8443], [443]]
@@ -511,3 +517,63 @@ def test_format_control_labels(tmp_path: Path) -> None:
 def test_format_site_country(tmp_path: Path, site: SiteCountry, line: str) -> None:
     routing = synthetic_routing(tmp_path).report([])
     assert format_site_country(classify_control([], routing, site, synthetic_rules())) == line
+
+
+@pytest.mark.behaviour
+def test_format_walk() -> None:
+    walk = synthetic_walk(10)
+    assert format_walk(walk) == (
+        "walk:    10 pages (1 did not load), to depth 2, at most 10, 5 s apart, on "
+        "https://www.example.test; stopped at the page cap\n"
+        "robots:  HTTP 200, 1 rule applies to hartography\n"
+        "pages not visited: 14 beyond the depth, 3 over the page cap\n"
+        "links skipped: 31 to other sites, 2 disallowed by robots.txt, 4 to a fragment\n"
+        "\n"
+        "DEPTH  STATUS                REQUESTS  FAILED   BYTES  URL\n"
+        "    0  200                         20       0   10000  https://www.example.test/\n"
+        "    1  200                         20       0   20000  https://www.example.test/section-1/page?…\n"
+        "    1  ERR_CONNECTION_RESET        20       0   30000  https://www.example.test/section-2/page?…\n"
+        "    1  404                         20       0   40000  https://www.example.test/section-3/page?…\n"
+        + "".join(
+            f"    2  200                         20       0  {10_000 * (index + 1):>6}  "
+            f"https://www.example.test/section-{index}/page?…\n"
+            for index in range(4, 10)
+        ).rstrip("\n")
+    )
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("robots", "line"),
+    [
+        (
+            Robots("https://x.test/robots.txt", RobotsOutcome.UNAVAILABLE, 404, None),
+            "robots:  HTTP 404, so every page may be visited",
+        ),
+        (
+            Robots("https://x.test/robots.txt", RobotsOutcome.UNREACHABLE, None, "timeout"),
+            "robots:  timeout, so no page but the entry page may be visited",
+        ),
+    ],
+)
+def test_format_walk_says_what_robots_txt_meant(robots: Robots, line: str) -> None:
+    walk = replace(synthetic_walk(1), robots=robots, stopped_by=None)
+    lines = format_walk(walk).splitlines()
+    assert lines[0].startswith("walk:    1 page, ")
+    assert lines[0].endswith("; every page found was visited")
+    assert lines[1] == line
+
+
+@pytest.mark.behaviour
+def test_build_summary_with_a_walk() -> None:
+    summary = build_summary(replace(RESULT, walk=synthetic_walk(3)), HOSTS)
+    walk = summary["walk"]
+    assert [page["depth"] for page in walk["pages"]] == [0, 1, 1]
+    assert walk["robots_txt"] == {
+        "url": "https://www.example.test/robots.txt",
+        "outcome": "parsed",
+        "status": 200,
+        "error": None,
+        "rules": 1,
+    }
+    assert "?id=" not in json.dumps(summary)

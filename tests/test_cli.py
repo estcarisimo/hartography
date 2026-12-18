@@ -267,7 +267,14 @@ def test_capture_passes_its_options_through(
     monkeypatch.setattr("hartography.cli.capture", _fake_capture(FAKE_HAR, seen))
     defaults = runner.invoke(app, ["capture", "a.example.test", "-o", str(tmp_path)])
     assert defaults.exit_code == 0, defaults.output
-    assert seen == {"timeout": 30.0, "settle": 2.0, "ignore_https_errors": False}
+    assert seen == {
+        "timeout": 30.0,
+        "settle": 2.0,
+        "ignore_https_errors": False,
+        "depth": 0,
+        "max_pages": 10,
+        "pause": 5.0,
+    }
     seen.clear()
     result = runner.invoke(
         app,
@@ -281,10 +288,23 @@ def test_capture_passes_its_options_through(
             "--settle",
             "5",
             "--ignore-https-errors",
+            "--depth",
+            "3",
+            "--max-pages",
+            "40",
+            "--pause",
+            "2.5",
         ],
     )
     assert result.exit_code == 0, result.output
-    assert seen == {"timeout": 60.0, "settle": 5.0, "ignore_https_errors": True}
+    assert seen == {
+        "timeout": 60.0,
+        "settle": 5.0,
+        "ignore_https_errors": True,
+        "depth": 3,
+        "max_pages": 40,
+        "pause": 2.5,
+    }
 
 
 @pytest.mark.behaviour
@@ -437,7 +457,8 @@ def test_capture_reports_providers_and_control(
     assert re.search(r"^CONTROL ", result.stdout, re.MULTILINE)
     assert line in result.stdout
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
-    assert summary["schema"] == 1
+    assert summary["schema"] == 2
+    assert summary["walk"] is None
     assert summary["rules"]["file"] == "networks.toml"
     assert summary["site_country"] == site
     assert [(row["basis"], row["request_share"]) for row in summary["providers"]] == [
@@ -851,3 +872,58 @@ def test_a_report_that_cannot_be_written_leaves_no_half(
     assert "No report was written." in result.stderr
     assert blocked in result.stderr
     assert [path.name for path in tmp_path.glob("*report*")] == [f"www.example.test.{blocked}"]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    "options", [["--max-pages", "5"], ["--pause", "2"], ["--depth", "0", "--pause", "2"]]
+)
+def test_capture_rejects_walk_options_without_depth(tmp_path: Path, options: list[str]) -> None:
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert result.exit_code == 2
+    assert "--max-pages and --pause need --depth" in re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    "options",
+    [["--depth", "-1"], ["--depth", "1", "--max-pages", "0"], ["--depth", "1", "--pause", "0.5"]],
+)
+def test_capture_rejects_a_walk_that_is_not_bounded(tmp_path: Path, options: list[str]) -> None:
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path), *options])
+    assert result.exit_code == 2
+
+
+@pytest.mark.behaviour
+def test_capture_walks_the_site_end_to_end(tmp_path: Path) -> None:
+    pages = {
+        "/": Page(200, '<a href="/a?token=walk-secret">a</a> <a href="/b">b</a>'),
+        "/a?token=walk-secret": Page(200, '<a href="/deeper">deeper</a>'),
+        "/b": Page(404, "gone"),
+    }
+    with serve_pages(pages) as url:
+        args = ["capture", url, "-o", str(tmp_path), "--settle", "0", "--depth", "1"]
+        result = runner.invoke(app, [*args, "--pause", "1", "--report"])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[4].startswith("walk:    3 pages, to depth 1, at most 10, 1 s apart, on http://")
+    assert lines[4].endswith("; stopped at the depth limit")
+    assert lines[5] == "robots:  HTTP 404, so every page may be visited"
+    assert lines[6] == "pages not visited: 1 beyond the depth"
+    assert lines[8].split() == ["DEPTH", "STATUS", "REQUESTS", "FAILED", "BYTES", "URL"]
+    assert lines[10].endswith("/a?…")
+    assert [line.split()[1] for line in lines[9:12]] == ["200", "200", "404"]
+    (summary_path,) = tmp_path.glob("*.summary.json")
+    summary = json.loads(summary_path.read_text())
+    assert summary["schema"] == 2
+    assert [page["status"] for page in summary["walk"]["pages"]] == [200, 200, 404]
+    assert summary["hosts"][0]["requests"] == sum(
+        page["requests"] for page in summary["walk"]["pages"]
+    )
+    (html_path,) = tmp_path.glob("*.report.html")
+    html = html_path.read_text()
+    assert "These numbers cover 3 pages of http://" in html
+    for text in (summary_path.read_text(), html):
+        assert "walk-secret" not in text
+    (har_path,) = tmp_path.glob("*.har")
+    assert "walk-secret" in har_path.read_text()

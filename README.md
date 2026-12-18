@@ -115,6 +115,7 @@ add `--force`.
 | Document | Contents |
 | --- | --- |
 | [Commands and options](docs/options.md) | Every option with its default, examples and exit codes |
+| [Walking internal pages](docs/walk.md) | `--depth`: which links are followed, `robots.txt`, the pace and how the numbers add up |
 | [AS numbers and organizations](docs/attribution.md) | How requests are attributed, and the CAIDA snapshots |
 | [Providers and control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
 | [DNS lookups](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |

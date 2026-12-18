@@ -20,9 +20,12 @@ Run these commands from the clone. If you installed with pip, leave out `uv run`
 | Option | Default | What it does |
 | --- | --- | --- |
 | `-o`, `--output-dir` | current directory | Where the [HAR and the summary](output.md) go |
-| `--timeout` | 30 | Seconds to wait for the page's load event |
-| `--settle` | 2 | Seconds to keep recording after the load event |
+| `--timeout` | 30 | Seconds to wait for each page's load event |
+| `--settle` | 2 | Seconds to keep recording after each load event |
 | `--ignore-https-errors` | off | Load a page whose certificate Chromium rejects |
+| `--depth` | 0 | [Follow links](walk.md) to pages of the same origin, up to this many links away |
+| `--max-pages` | 10 | Load at most this many pages, the first one included |
+| `--pause` | 5 | Seconds to wait before each page after the first, at least 1 |
 | `--force` | off | Overwrite an earlier capture of the same host |
 | `--no-routing` | off | Do not look up [AS numbers and organizations](attribution.md), nor [providers and control](providers-and-control.md) |
 | `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
@@ -41,6 +44,7 @@ These options cannot be combined:
 - `--no-routing` with `--routing-date`, `--routing-offline` or `--site-country`
 - `--no-dns` with `--dns-resolver` or `--dns-timeout`
 - `--no-tls-probe` with `--tls-timeout`
+- `--max-pages` or `--pause` without `--depth 1` or more
 
 Chromium refuses a page whose certificate it does not trust (expired, self-signed, wrong
 name), and the capture then fails. Add `--ignore-https-errors` to load such a page anyway. Its
@@ -105,6 +109,12 @@ uv run hartography capture example.com -o out --force --no-tls-probe
 # Wait longer for servers that are slow to answer the TLS probes
 uv run hartography capture example.com -o out --force --tls-timeout 10
 
+# Load the page and the pages of the same origin that it links to
+uv run hartography capture example.com -o out --force --depth 1
+
+# Go two links deep, load at most 20 pages, and wait 10 s before each page
+uv run hartography capture example.com -o out --force --depth 2 --max-pages 20 --pause 10
+
 # Write the report too, or write it later from the summary
 uv run hartography capture example.com -o out --force --report
 uv run hartography report out/example.com.summary.json --force
@@ -112,8 +122,9 @@ uv run hartography report out/example.com.summary.json --force
 
 ## Exit codes
 
-- **0**: the command finished. Failed DNS lookups, failed TLS probes and a page that answers with an
-  [HTTP error](#when-the-page-is-an-error) do not change the exit code.
+- **0**: the command finished. Failed DNS lookups, failed TLS probes, a page that answers with an
+  [HTTP error](#when-the-page-is-an-error) and a page of a [walk](walk.md) that fails do not change
+  the exit code.
 - **1**: the command failed, and the message says why:
   - Chromium or its [sandbox](chromium-sandbox.md) did not start, or the page did not load.
   - An earlier capture or report of the same host exists and `--force` is not given.

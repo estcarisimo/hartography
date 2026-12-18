@@ -15,6 +15,7 @@ from report_data import (
     Server,
     make_summary,
     many_servers,
+    synthetic_walk,
 )
 
 from hartography.browser import launch_chromium
@@ -251,6 +252,9 @@ def test_no_width_needs_sideways_scrolling(
         ({"page_status": 403}, 1),
         ({"routing": False, "dns": False, "tls": False}, 1),
         ({"servers": many_servers()}, 2),
+        ({"walk": synthetic_walk(10)}, 1),
+        ({"servers": TYPICAL, "walk": synthetic_walk(10)}, 1),
+        ({"routing": False, "dns": False, "tls": False, "walk": synthetic_walk(3)}, 1),
     ],
 )
 def test_pdf_pages(tmp_path: Path, options: dict[str, Any], pages: int) -> None:
@@ -310,3 +314,30 @@ def test_the_typical_capture_keeps_its_shape(tmp_path: Path) -> None:
     assert len(report.conflicts.items) == 1
     assert len(report.dns.zones.items) + report.dns.zones.omitted == 9
     assert len(report.dns.differing.items) + report.dns.differing.omitted == 5
+
+
+@pytest.mark.behaviour
+def test_hostile_values_of_a_walk_are_text_in_html(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path, walk=synthetic_walk(3))
+    summary["walk"]["origin"] = PAYLOAD
+    for page in summary["walk"]["pages"]:
+        page["error"] = PAYLOAD
+    html = render_html(build_report(summary, SOURCE))
+    assert "<script>" not in html
+    assert "<img" not in html
+    assert "&lt;script&gt;" in html
+
+
+@pytest.mark.behaviour
+def test_a_walk_is_described_in_one_note(tmp_path: Path) -> None:
+    text = " ".join(_Page(_html(tmp_path, walk=synthetic_walk(10))).text.split())
+    assert (
+        "These numbers cover 10 pages of https://www.example.test: the entry page and the pages "
+        "its links led to, to depth 2, at most 10, 5 s apart. Results: 8 HTTP 200, 1 "
+        "ERR_CONNECTION_RESET, 1 HTTP 404. It stopped at the page cap. Robots.txt was read and "
+        "followed. Not loaded: 14 pages beyond the depth, 3 pages over the cap. Not followed: 31 "
+        "links to other sites, 2 links disallowed by robots.txt, 4 links to a fragment. Each page "
+        f"is listed in {SOURCE}."
+    ) in text
+    assert "HTTP 200 · 10 pages, to depth 2 ·" in text
+    assert "The entry page's host comes first" in text

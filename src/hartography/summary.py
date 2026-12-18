@@ -21,9 +21,18 @@ from hartography.routing import (
     attribute,
 )
 from hartography.tls import ProbeOutcome, TlsProbe, TlsReport
+from hartography.walk import (
+    FIRST_ERROR_STATUS,
+    LinkSkip,
+    NotVisited,
+    Robots,
+    RobotsOutcome,
+    StopReason,
+    Walk,
+    display_url,
+)
 
-SCHEMA_VERSION = 1
-FIRST_ERROR_STATUS = 400
+SCHEMA_VERSION = 2
 
 UNATTRIBUTED = {
     Attribution.UNKNOWN_ORGANIZATION: "unknown (AS without organization)",
@@ -44,6 +53,24 @@ UNKNOWN_CONTROL = {
     UnknownReason.REGISTRATION_COUNTRY_UNKNOWN: "unknown (registration country unknown)",
 }
 KIND_NAMES = {"cdn": "CDN", "cloud": "cloud"}
+STOPS = {
+    StopReason.DEPTH: "stopped at the depth limit",
+    StopReason.MAX_PAGES: "stopped at the page cap",
+    StopReason.TOO_MANY_REQUESTS: "stopped because the site answered 429 Too Many Requests",
+}
+NOT_VISITED = {
+    NotVisited.DEPTH: "beyond the depth",
+    NotVisited.MAX_PAGES: "over the page cap",
+    NotVisited.STOPPED: "left after the stop",
+}
+SKIPPED = {
+    LinkSkip.OTHER_ORIGIN: "to other sites",
+    LinkSkip.ROBOTS_TXT: "disallowed by robots.txt",
+    LinkSkip.NOT_HTTP: "not HTTP(S)",
+    LinkSkip.FRAGMENT: "to a fragment",
+    LinkSkip.DOWNLOAD: "downloads",
+    LinkSkip.MALFORMED: "malformed",
+}
 
 
 def build_summary(
@@ -81,8 +108,10 @@ def build_summary(
         time, the HAR file name, the routing datasets, one record per organization, the rules
         for providers and control, the country of the site, one record per provider and per
         control category, the DNS resolvers, how the TLS probes were made and one record per
-        host. Times are ISO 8601 in UTC. Without ``routing``, ``dns``, ``tls``, ``providers`` or
-        ``control``, the fields that depend on it are ``None``.
+        host. ``walk`` describes the pages visited, or is ``None`` if links were not followed;
+        everything else adds up the requests of every page. Times are ISO 8601 in UTC. Without
+        ``routing``, ``dns``, ``tls``, ``providers`` or ``control``, the fields that depend on it
+        are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -93,6 +122,7 @@ def build_summary(
         "page_status": result.page_status,
         "captured_at": result.started_at.isoformat(),
         "har": result.har_path.name,
+        "walk": result.walk.to_record() if result.walk else None,
         "routing": routing.sources if routing else None,
         "organizations": [_share_record(share) for share in routing.shares] if routing else None,
         "rules": providers.rules.to_record() if providers else None,
@@ -232,6 +262,84 @@ def format_page_status(status: int | None) -> str:
         f"{line}\nWARNING: the server returned an error page. The tables below describe that "
         "page, not the site's normal page."
     )
+
+
+def format_walk(walk: Walk) -> str:
+    """Return the pages of a walk, how it ended and what it left, as plain text.
+
+    Parameters
+    ----------
+    walk : Walk
+        The pages that a capture visited.
+
+    Returns
+    -------
+    str
+        One line on the walk, one on ``robots.txt`` if it was asked for, one with the pages and
+        links that were left, if any, and a table with columns DEPTH, STATUS, REQUESTS, FAILED,
+        BYTES and URL. URLs have no query string; ``?…`` marks one that had it.
+    """
+    failed = sum(page.error is not None for page in walk.pages)
+    note = f" ({failed} did not load)" if failed else ""
+    stop = STOPS[walk.stopped_by] if walk.stopped_by else "every page found was visited"
+    noun = "page" if len(walk.pages) == 1 else "pages"
+    lines = [
+        f"walk:    {len(walk.pages)} {noun}{note}, to depth {walk.max_depth}, at most "
+        f"{walk.max_pages}, {walk.pause:g} s apart, on {walk.origin or 'no HTTP(S) origin'}; "
+        f"{stop}"
+    ]
+    if walk.robots:
+        lines.append(f"robots:  {_robots_line(walk.robots)}")
+    left = [
+        f"{walk.not_visited[reason]} {text}"
+        for reason, text in NOT_VISITED.items()
+        if walk.not_visited[reason]
+    ]
+    skipped = [
+        f"{walk.skipped[reason]} {text}" for reason, text in SKIPPED.items() if walk.skipped[reason]
+    ]
+    if left:
+        lines.append(f"pages not visited: {', '.join(left)}")
+    if skipped:
+        lines.append(f"links skipped: {', '.join(skipped)}")
+    header = ("DEPTH", "STATUS", "REQUESTS", "FAILED", "BYTES", "URL")
+    rows = []
+    for page in walk.pages:
+        shown, cut = display_url(page.final_url)
+        rows.append(
+            (
+                str(page.depth),
+                page.error or ("-" if page.status is None else str(page.status)),
+                str(page.requests),
+                str(page.failed_requests),
+                str(page.transfer_bytes),
+                shown + ("?…" if cut else ""),
+            )
+        )
+    table = _align(header, rows, numeric={"DEPTH", "REQUESTS", "FAILED", "BYTES"})
+    return "\n".join(lines) + "\n\n" + table
+
+
+def _robots_line(robots: Robots) -> str:
+    """Say how the walk's ``robots.txt`` was obtained and what it meant.
+
+    Parameters
+    ----------
+    robots : Robots
+        The site's ``robots.txt``.
+
+    Returns
+    -------
+    str
+        The outcome and its effect on the walk.
+    """
+    answer = f"HTTP {robots.status}" if robots.status is not None else robots.error
+    if robots.outcome is RobotsOutcome.PARSED:
+        noun = "rule applies" if len(robots.rules) == 1 else "rules apply"
+        return f"{answer}, {len(robots.rules)} {noun} to hartography"
+    if robots.outcome is RobotsOutcome.UNAVAILABLE:
+        return f"{answer}, so every page may be visited"
+    return f"{answer}, so no page but the entry page may be visited"
 
 
 def format_table(

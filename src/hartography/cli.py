@@ -15,7 +15,13 @@ import typer
 from hartography import __version__
 from hartography.as2org import RoutingDataError
 from hartography.browser import BrowserUnavailableError, inspect_chromium
-from hartography.capture import CaptureError, capture, normalize_url
+from hartography.capture import (
+    DEFAULT_MAX_PAGES,
+    DEFAULT_PAUSE,
+    CaptureError,
+    capture,
+    normalize_url,
+)
 from hartography.control import classify_control, parse_country, site_country
 from hartography.dns import (
     DEFAULT_TIMEOUT,
@@ -43,6 +49,7 @@ from hartography.summary import (
     format_site_country,
     format_sources,
     format_table,
+    format_walk,
     write_summary,
 )
 from hartography.tls import DEFAULT_TIMEOUT as DEFAULT_TLS_TIMEOUT
@@ -178,6 +185,30 @@ def capture_command(
             help="Load the page even if Chromium rejects its certificate.",
         ),
     ] = False,
+    depth: Annotated[
+        int,
+        typer.Option(
+            min=0,
+            help="Follow links to pages of the same origin, breadth first, up to this many "
+            "levels (default: 0, the page alone).",
+        ),
+    ] = 0,
+    max_pages: Annotated[
+        int | None,
+        typer.Option(
+            min=1,
+            help=f"Load at most this many pages, the first included (default: {DEFAULT_MAX_PAGES}"
+            "). Needs --depth.",
+        ),
+    ] = None,
+    pause: Annotated[
+        float | None,
+        typer.Option(
+            min=1.0,
+            help=f"Seconds to wait before each page after the first (default: {DEFAULT_PAUSE:g})."
+            " Needs --depth.",
+        ),
+    ] = None,
     force: Annotated[
         bool, typer.Option("--force", help="Overwrite existing output files.")
     ] = False,
@@ -262,6 +293,12 @@ def capture_command(
         Seconds to keep recording after the load event.
     ignore_https_errors : bool
         Load the page even if Chromium rejects its certificate.
+    depth : int
+        Levels of links to follow from the page; 0 loads the page alone.
+    max_pages : int or None
+        Most pages to load, or ``None`` for the default.
+    pause : float or None
+        Seconds between page loads, or ``None`` for the default.
     force : bool
         Overwrite existing output files.
     no_routing : bool
@@ -292,8 +329,8 @@ def capture_command(
     ------
     typer.BadParameter
         If the URL is not HTTP(S), ``--no-routing``, ``--no-dns`` or ``--no-tls-probe`` is
-        combined with an option for what it turns off, the country is not an ISO code, or a
-        resolver is unknown or repeated.
+        combined with an option for what it turns off, ``--max-pages`` or ``--pause`` is given
+        without ``--depth``, the country is not an ISO code, or a resolver is unknown or repeated.
     typer.Exit
         With code 1 when an output file exists without ``--force``, the system has no DNS
         resolver configured or no CA certificates, the routing data cannot be loaded, Chromium
@@ -319,6 +356,8 @@ def capture_command(
         raise typer.BadParameter("--no-dns excludes --dns-resolver and --dns-timeout")
     if no_tls_probe and tls_timeout is not None:
         raise typer.BadParameter("--no-tls-probe excludes --tls-timeout")
+    if depth == 0 and (max_pages is not None or pause is not None):
+        raise typer.BadParameter("--max-pages and --pause need --depth 1 or more")
     stem = _file_stem(target)
     har_path = output_dir / f"{stem}.har"
     summary_path = output_dir / f"{stem}.summary.json"
@@ -337,6 +376,9 @@ def capture_command(
             timeout=timeout,
             settle=settle,
             ignore_https_errors=ignore_https_errors,
+            depth=depth,
+            max_pages=max_pages or DEFAULT_MAX_PAGES,
+            pause=DEFAULT_PAUSE if pause is None else pause,
         )
     except (BrowserUnavailableError, CaptureError) as error:
         typer.echo(str(error), err=True)
@@ -386,6 +428,9 @@ def capture_command(
         f"{_count(total_bytes, 'byte')}"
     )
     typer.echo("")
+    if result.walk:
+        typer.echo(format_walk(result.walk))
+        typer.echo("")
     typer.echo(format_table(hosts, routing, tls))
     typer.echo("")
     if routing:

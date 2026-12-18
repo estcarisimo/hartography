@@ -144,32 +144,73 @@ class Page:
     status: int
     body: str = ""
     location: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 class PagesHandler(QuietHandler):
-    """Answers each path with its page, and any other path with a 404."""
+    """Answers each path with its page, and any other path with a 404.
 
-    def __init__(self, *args: Any, pages: Mapping[str, Page]) -> None:
+    ``{port}`` in a body or a location becomes the server's port, so a page can link to the same
+    server under another host name. Every requested path is appended to ``log``.
+    """
+
+    def __init__(self, *args: Any, pages: Mapping[str, Page], log: list[str]) -> None:
         self.pages = pages
+        self.log = log
         super().__init__(*args)
 
     def do_GET(self) -> None:
         """Send the page of the requested path."""
+        self.log.append(self.path)
         page = self.pages.get(self.path, Page(404, "not found"))
-        body = page.body.encode()
+        port = str(self.connection.getsockname()[1])
+        body = page.body.replace("{port}", port).encode()
         self.send_response(page.status)
         self.send_header("Content-Type", "text/css" if self.path.endswith(".css") else "text/html")
         if page.location is not None:
-            self.send_header("Location", page.location)
+            self.send_header("Location", page.location.replace("{port}", port))
+        for name, value in page.headers.items():
+            self.send_header(name, value)
         if page.status != HTTPStatus.NO_CONTENT:
             self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
 
-def serve_pages(pages: Mapping[str, Page]) -> AbstractContextManager[str]:
+def serve_pages(
+    pages: Mapping[str, Page], log: list[str] | None = None
+) -> AbstractContextManager[str]:
     """Serve ``pages``, keyed by path, over HTTP on 127.0.0.1 and yield the base URL."""
-    return _serve_http(functools.partial(PagesHandler, pages=pages))
+    return _serve_http(functools.partial(PagesHandler, pages=pages, log=[] if log is None else log))
+
+
+WALK_COOKIE = "walk-cookie-secret"
+WALK_HOME = (
+    '<a href="/a">a</a> <a href="b">b</a> <a href="/a#part">a again</a> <a href="#top">top</a> '
+    '<a href="mailto:someone@example.test">mail</a> '
+    '<a href="http://localhost:{port}/external">elsewhere</a> '
+    '<a href="/private/report">private</a> <a href="/broken">broken</a> '
+    '<a href="/empty-error">empty error</a> <a href="/file.zip" download>file</a> '
+    '<a href="/c?token=walk-secret">c</a> <form action="/submitted"><input name="q"></form>'
+)
+WALK_SITE = {
+    "/": Page(200, WALK_HOME),
+    "/robots.txt": Page(200, "User-agent: *\nDisallow: /private\n"),
+    "/a": Page(
+        200,
+        headers={"Set-Cookie": f"walk={WALK_COOKIE}; Path=/"},
+        body='<link rel="stylesheet" href="/style.css"><a href="/">home</a> '
+        '<a href="/a/deep">deep</a>',
+    ),
+    "/b": Page(200, '<a href="/b/loop">loop</a>'),
+    "/b/loop": Page(200, '<a href="/b">back</a> <a href="/">home</a>'),
+    "/a/deep": Page(200, '<a href="/a/deeper">deeper</a> <a href="/a">up</a>'),
+    "/a/deeper": Page(200, "too deep"),
+    "/c?token=walk-secret": Page(200, "c"),
+    "/empty-error": Page(500),
+    "/style.css": Page(200, "p { color: teal; }"),
+}
+"""A site with internal, external, looping, broken and disallowed links, and a query string."""
 
 
 def serve_directory(root: Path) -> AbstractContextManager[str]:

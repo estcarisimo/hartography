@@ -19,6 +19,10 @@ the summary, or in `--output-dir`. Everything in the report comes from the
 
 1. **The main answer**: the organization that served the most bytes, and its share. If more bytes
    are unattributed than any organization served, the sentence says that first.
+   After a [walk](walk.md), the answer is about the bytes of every page, and `Pages` comes first
+   among the numbers. A note below them says which origin was walked, how deep, how each page
+   ended, why the walk stopped, what `robots.txt` allowed and what was left out. The summary lists
+   every page.
 2. **Shares of bytes and requests** per [organization](attribution.md), per
    [provider and per control category](providers-and-control.md). Each table adds up to the whole
    page and always has a row for what is unknown. `Top three's bytes` is the share of the three
@@ -44,8 +48,8 @@ so.
 
 ## When there is too much for a page
 
-The text never shrinks to fit. The report shows the first rows of each list, says how many are left out
-and names the summary file that has them:
+The text never shrinks to fit. The report shows the first rows of each list, says how many are left
+out and names the summary file that has them:
 
 | List | Rows |
 | --- | --- |
@@ -53,8 +57,8 @@ and names the summary file that has them:
 | Hosts | 10: the page's own host, then the ones with the most bytes |
 | Conflicts, DNS zones, CNAMEs, certificate problems | 5 each |
 
-Long names are cut in the middle with `…`. An ordinary capture fits on one A4 page. One that
-fills most of the lists, or has very long names, takes two.
+Long names are cut in the middle with `…`. An ordinary capture fits on one A4 page, and so does one
+after a walk. One that fills most of the lists, or has very long names, takes two.
 
 ## Before you share it
 
@@ -62,6 +66,7 @@ The report names every host it lists and their nameservers. If you captured an i
 includes internal names. It leaves out:
 
 - The query string, the fragment and any user name of the page's URL, because they can hold a token.
+  After a walk, the report names no page but the first one.
 - The addresses of the DNS resolvers. The system's resolver is shown as `system`, and one that you gave
   by IP address as `another resolver`. The report does not say which resolver gave which answer.
 - Your IP address. Hartography does not look it up.
