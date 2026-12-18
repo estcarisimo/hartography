@@ -6,7 +6,8 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
 reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with AS,
-organization, provider, control and DNS lookups, and TLS probes) and `report` exist.
+organization, provider, control and DNS lookups, TLS probes and an opt-in walk of internal pages)
+and `report` exist.
 
 ## Layout
 
@@ -16,7 +17,8 @@ organization, provider, control and DNS lookups, and TLS probes) and `report` ex
 | `src/hartography/__main__.py` | `python -m hartography` |
 | `src/hartography/cli.py` | Typer CLI: options, logging setup, exit codes |
 | `src/hartography/browser.py` | Launches Chromium, sandbox on; `BrowserUnavailableError` with a hint |
-| `src/hartography/capture.py` | Loads a page and saves its sanitized HAR |
+| `src/hartography/capture.py` | Loads a page, or walks its internal pages, and saves the sanitized HAR |
+| `src/hartography/walk.py` | Link rules, `robots.txt`, the breadth-first frontier and the walk record |
 | `src/hartography/har.py` | Reads a HAR, sanitizes it and summarizes it per host |
 | `src/hartography/as2org.py` | Downloads, caches and reads CAIDA AS2Org (AS → organization) |
 | `src/hartography/routing.py` | IP → AS with `originet`; requests and bytes per organization |
@@ -40,7 +42,7 @@ organization, provider, control and DNS lookups, and TLS probes) and `report` ex
 | `.github/workflows/publish.yml` | Pushes the multi-arch image to `ghcr.io/estcarisimo/hartography` from `main` and `v*` tags |
 | `.github/scripts/check-image.sh` | Offline checks of a built image, shared by CI and the publish workflow |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image |
+| `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -75,6 +77,9 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   `hartography.cli.load_routing` with synthetic data, the CLI's default resolvers with a local DNS
   server, and every TLS probe that would leave the machine with one to a local server, in every
   test.
+- A walk (`--depth`) follows `<a>` and `<area>` links of the first page's origin only, honors
+  `robots.txt` (RFC 9309), loads each page once in a new context, pauses between pages and stops
+  at its caps or on a 429. It never submits a form or logs in. `docs/walk.md` has the rules.
 - Attribution is per HAR entry, by the entry's own server address, never by a later DNS lookup.
   What the data does not say is reported as unknown; `docs/attribution.md` has the rule.
 - A provider comes from the address. Names and headers only suggest one, and conflicts are reported.

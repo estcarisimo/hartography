@@ -7,7 +7,8 @@ it was, even with `--force`.
 
 ## `<host>.har`
 
-The sanitized HAR. Response bodies and submitted data (`postData`) are left out, the `cookies`
+The sanitized HAR. With [`--depth`](walk.md), it holds every page that was loaded, each one under
+`log.pages` with its requests under `log.entries`. Response bodies and submitted data (`postData`) are left out, the `cookies`
 lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization` headers
 are removed. Other headers, sizes, server IPs and TLS details are kept.
 
@@ -16,9 +17,21 @@ are removed. Other headers, sizes, server IPs and TLS details are kept.
 
 ## `<host>.summary.json`
 
+- **`schema`** is 2. Schema 1 had no `walk`. `hartography report` reads both.
 - **`page_status`** is the HTTP status of the page at `final_url`, after redirects. Statuses of
   subresources and iframes are only in the HAR. If it is 400 or higher, the rest of the summary
   describes the [error page](options.md#when-the-page-is-an-error) the server returned.
+- **`walk`** is `null` unless [`--depth`](walk.md) is 1 or more. Then it has the limits
+  (`max_depth`, `max_pages`, `pause`), the `origin` whose links were followed, `robots_txt` and
+  one record per page in the order they were loaded. A page has its `url`, `final_url`, `depth`,
+  `status`, `error` (why it did not load, such as `ERR_CONNECTION_REFUSED` or `timeout`), the
+  number of `links` read on it, and its requests, failed requests and bytes. The URLs have no query
+  string or fragment, and `query_removed` says whether one was left out. `stopped_by` is `depth`,
+  `max_pages`, `too_many_requests` or `null`. `not_visited` and `links_skipped` count what was left
+  out, with every reason and zeros included.
+- **Every other field adds up all the pages.** With a walk, the hosts, organizations, providers,
+  control, DNS and TLS probes cover every page that was loaded. `url`, `final_url` and
+  `page_status` are those of the first page, and keep its query string.
 - **One record per host** has requests, failed requests, bytes, server IPs, TLS details and, under
   `addresses`, the prefix, origin ASes and organizations of each IP. Requests that never got a
   response count as failed only. A 403 or a 500 is a response, so it does not count as failed.

@@ -6,6 +6,7 @@ RFC 2606 reserve for documentation and tests, and the organizations are invented
 
 import gzip
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -41,6 +42,16 @@ from hartography.tls import (
     TlsProbe,
     TlsReport,
     ValidationFailure,
+)
+from hartography.walk import (
+    LinkSkip,
+    NotVisited,
+    PageVisit,
+    Robots,
+    RobotsOutcome,
+    Rule,
+    StopReason,
+    Walk,
 )
 
 STARTED = datetime(2026, 12, 17, 17, 30, tzinfo=UTC)
@@ -237,6 +248,41 @@ def many_servers(number: int = 48) -> tuple[Server, ...]:
     )
 
 
+def synthetic_walk(pages: int = 7, site: str = "https://www.example.test") -> Walk:
+    """Return a walk of ``pages`` pages of ``site``, with one 404 and one page that failed."""
+    visits = [
+        PageVisit(
+            url=f"{site}/" if index == 0 else f"{site}/section-{index}/page?id={index}",
+            final_url=f"{site}/" if index == 0 else f"{site}/section-{index}/page?id={index}",
+            depth=0 if index == 0 else 1 + (index > 3),
+            status=None if index == 2 else 404 if index == 3 else 200,
+            error="ERR_CONNECTION_RESET" if index == 2 else None,
+            links=None if index == 2 else 12,
+            requests=20,
+            failed_requests=0,
+            transfer_bytes=10_000 * (index + 1),
+        )
+        for index in range(pages)
+    ]
+    return Walk(
+        max_depth=2,
+        max_pages=10,
+        pause=5.0,
+        origin=site,
+        robots=Robots(
+            f"{site}/robots.txt",
+            RobotsOutcome.PARSED,
+            200,
+            None,
+            (Rule(allow=False, pattern="/private"),),
+        ),
+        pages=tuple(visits),
+        stopped_by=StopReason.MAX_PAGES if pages >= 10 else StopReason.DEPTH,
+        not_visited=Counter({NotVisited.DEPTH: 14, NotVisited.MAX_PAGES: 3 if pages >= 10 else 0}),
+        skipped=Counter({LinkSkip.OTHER_ORIGIN: 31, LinkSkip.ROBOTS_TXT: 2, LinkSkip.FRAGMENT: 4}),
+    )
+
+
 def make_summary(
     directory: Path,
     servers: Sequence[Server] = ORDINARY,
@@ -248,6 +294,7 @@ def make_summary(
     dns: bool = True,
     tls: bool = True,
     country: str | None = "AR",
+    walk: Walk | None = None,
 ) -> dict[str, Any]:
     """Summarize a capture of ``servers`` as ``hartography capture`` does."""
     entries = [entry for server in servers for entry in _entries(server)]
@@ -263,6 +310,7 @@ def make_summary(
             browser_version="160.0.8195.19",
             started_at=STARTED,
             har_path=directory / "www.example.test.har",
+            walk=walk,
         ),
         hosts,
         origins,

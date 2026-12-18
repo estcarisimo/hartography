@@ -34,6 +34,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography capture --depth N` also loads the pages that the page links to, breadth first, up to
+  `N` links away. It follows `<a>` and `<area>` links of the same origin only (scheme, host name and
+  port), loads each page once in a new browser context, honors `robots.txt` as RFC 9309 reads it,
+  waits `--pause` seconds (5 by default, at least 1) before each page, loads at most `--max-pages`
+  pages (10 by default) and stops if the site answers 429. A page that fails is recorded and the
+  walk goes on. The HAR holds every page, and every table and the report add up all of them. The
+  summary JSON goes to schema 2 and gains `walk`, which is `null` without `--depth`: the pages with
+  their depth and status but no query string, why the walk stopped, and counts of the pages and
+  links that were left out. `hartography report` reads schemas 1 and 2, and after a walk it says how
+  many pages the numbers cover. Without `--depth` the capture is as before. See `docs/walk.md`.
 - The container image is built for `linux/amd64` and `linux/arm64`, and each commit on `main` is
   published as `ghcr.io/estcarisimo/hartography:main`, with a `sha-<commit>` tag and a build
   provenance attestation. Release tags `v<version>` will publish `<version>`, and `latest` for a

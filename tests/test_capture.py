@@ -3,23 +3,29 @@ import logging
 import socket
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fakes import FakeBrowser, FakeContext, fake_playwright
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page as PlaywrightPage
 from sites import (
     CA_NAME,
     LEAF_NAME,
     SESSION_COOKIE,
     SESSION_PASSWORD,
     SESSION_TOKEN,
+    WALK_COOKIE,
+    WALK_SITE,
     Page,
     SessionHandler,
     serve,
     serve_pages,
 )
 
-from hartography.capture import CaptureError, capture, normalize_url
+from hartography.capture import CaptureError, CaptureResult, capture, normalize_url
 from hartography.har import load_har, summarize
+from hartography.walk import LinkSkip, NotVisited, RobotsOutcome, StopReason
 
 
 @pytest.mark.behaviour
@@ -397,3 +403,245 @@ def test_an_interrupted_write_keeps_an_earlier_har(
         capture("https://example.com/", har_path, settle=0)
     assert har_path.read_text() == "old"
     assert [path.name for path in tmp_path.iterdir()] == ["page.har"]
+
+
+def _walk(
+    pages: dict[str, Page], tmp_path: Path, **options: Any
+) -> tuple[str, list[str], CaptureResult]:
+    log: list[str] = []
+    with serve_pages(pages, log) as url:
+        result = capture(url, tmp_path / "site.har", settle=0.2, pause=0, **options)
+    return url, log, result
+
+
+@pytest.mark.behaviour
+def test_a_walk_visits_each_page_of_the_site_once_breadth_first(tmp_path: Path) -> None:
+    url, log, result = _walk(WALK_SITE, tmp_path, depth=2)
+    walk = result.walk
+    assert walk is not None
+    assert walk.origin == url.rstrip("/")
+    visited = [(page.final_url.removeprefix(url), page.depth, page.status) for page in walk.pages]
+    assert visited == [
+        ("", 0, 200),
+        ("a", 1, 200),
+        ("b", 1, 200),
+        ("broken", 1, 404),
+        ("empty-error", 1, None),
+        ("c?token=walk-secret", 1, 200),
+        ("a/deep", 2, 200),
+        ("b/loop", 2, 200),
+    ]
+    assert walk.pages[4].error == "ERR_HTTP_RESPONSE_CODE_FAILURE"
+    assert walk.pages[0].links == 11
+    assert walk.stopped_by is StopReason.DEPTH
+    assert walk.not_visited == {NotVisited.DEPTH: 1}
+    assert walk.skipped == {
+        LinkSkip.FRAGMENT: 1,
+        LinkSkip.NOT_HTTP: 1,
+        LinkSkip.OTHER_ORIGIN: 1,
+        LinkSkip.ROBOTS_TXT: 1,
+        LinkSkip.DOWNLOAD: 1,
+    }
+    assert walk.robots is not None and walk.robots.outcome is RobotsOutcome.PARSED
+    documents = [path for path in log if not path.endswith((".css", ".ico"))]
+    assert documents == [
+        "/",
+        "/robots.txt",
+        "/a",
+        "/b",
+        "/broken",
+        "/empty-error",
+        "/c?token=walk-secret",
+        "/a/deep",
+        "/b/loop",
+    ]
+
+
+@pytest.mark.behaviour
+def test_the_har_of_a_walk_holds_every_page_and_no_cookie(tmp_path: Path) -> None:
+    _, _, result = _walk(WALK_SITE, tmp_path, depth=1)
+    assert result.walk is not None
+    document = load_har(result.har_path)
+    pages = document["log"]["pages"]
+    assert len(pages) == len(result.walk.pages) == 6
+    references = {entry["pageref"] for entry in document["log"]["entries"]}
+    assert references == {page["id"] for page in pages}
+    entries = document["log"]["entries"]
+    (host,) = summarize(entries)
+    assert host.requests == sum(page.requests for page in result.walk.pages)
+    assert host.transfer_bytes == sum(page.transfer_bytes for page in result.walk.pages)
+    assert WALK_COOKIE not in result.har_path.read_text()
+
+
+@pytest.mark.behaviour
+def test_a_walk_stops_at_the_page_cap(tmp_path: Path) -> None:
+    _, log, result = _walk(WALK_SITE, tmp_path, depth=3, max_pages=3)
+    assert result.walk is not None
+    assert len(result.walk.pages) == 3
+    assert result.walk.stopped_by is StopReason.MAX_PAGES
+    assert result.walk.not_visited == {NotVisited.MAX_PAGES: 5}
+    assert "/broken" not in log
+
+
+@pytest.mark.behaviour
+def test_a_walk_pauses_before_each_page_but_the_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pauses: list[float] = []
+    monkeypatch.setattr("hartography.capture.sleep", pauses.append)
+    pages = {
+        "/": Page(200, '<a href="/a">a</a> <a href="/b">b</a>'),
+        "/a": Page(200),
+        "/b": Page(200),
+    }
+    with serve_pages(pages) as url:
+        result = capture(url, tmp_path / "site.har", settle=0, depth=1, pause=7.5)
+    assert result.walk is not None and len(result.walk.pages) == 3
+    assert pauses == [7.5, 7.5]
+
+
+@pytest.mark.behaviour
+def test_a_walk_stops_when_the_site_asks_for_fewer_requests(tmp_path: Path) -> None:
+    pages = {
+        "/": Page(200, '<a href="/a">a</a> <a href="/b">b</a> <a href="/c">c</a>'),
+        "/a": Page(429, "slow down"),
+    }
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None
+    assert [page.status for page in result.walk.pages] == [200, 429]
+    assert result.walk.stopped_by is StopReason.TOO_MANY_REQUESTS
+    assert result.walk.not_visited == {NotVisited.STOPPED: 2}
+    assert "/b" not in log
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("robots", "outcome", "visited"),
+    [
+        (None, RobotsOutcome.UNAVAILABLE, 2),
+        (Page(403, "no"), RobotsOutcome.UNAVAILABLE, 2),
+        (Page(503, "down"), RobotsOutcome.UNREACHABLE, 1),
+    ],
+)
+def test_a_walk_follows_rfc_9309_without_a_robots_txt(
+    tmp_path: Path, robots: Page | None, outcome: RobotsOutcome, visited: int
+) -> None:
+    pages = {"/": Page(200, '<a href="/a">a</a>'), "/a": Page(200)}
+    if robots is not None:
+        pages["/robots.txt"] = robots
+    _, _, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None and result.walk.robots is not None
+    assert result.walk.robots.outcome is outcome
+    assert len(result.walk.pages) == visited
+    assert result.walk.skipped[LinkSkip.ROBOTS_TXT] == 2 - visited
+
+
+@pytest.mark.behaviour
+def test_a_walk_reads_no_links_of_an_error_page(tmp_path: Path) -> None:
+    pages = {"/": Page(403, '<a href="/a">a</a>'), "/a": Page(200)}
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.page_status == 403
+    assert result.walk is not None and len(result.walk.pages) == 1
+    assert result.walk.stopped_by is None
+    assert "/a" not in log
+
+
+@pytest.mark.behaviour
+def test_a_walk_reads_no_links_of_a_page_that_left_the_site(tmp_path: Path) -> None:
+    pages = {
+        "/": Page(200, '<a href="/away">away</a>'),
+        "/away": Page(302, location="http://localhost:{port}/elsewhere"),
+        "/elsewhere": Page(200, '<a href="/further">further</a>'),
+    }
+    _, log, result = _walk(pages, tmp_path, depth=2)
+    assert result.walk is not None
+    assert [page.depth for page in result.walk.pages] == [0, 1]
+    assert result.walk.pages[1].final_url.startswith("http://localhost:")
+    assert result.walk.pages[1].links == 1
+    assert "/further" not in log
+
+
+@pytest.mark.behaviour
+def test_a_walk_whose_entry_page_fails_fails_as_before(tmp_path: Path) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    har_path = tmp_path / "page.har"
+    with pytest.raises(CaptureError, match="ERR_CONNECTION_REFUSED"):
+        capture(f"http://127.0.0.1:{port}/", har_path, settle=0, depth=2, pause=0)
+    assert not har_path.exists()
+
+
+@pytest.mark.behaviour
+def test_without_depth_no_walk_and_no_robots_txt(tmp_path: Path) -> None:
+    _, log, result = _walk(WALK_SITE, tmp_path)
+    assert result.walk is None
+    assert "pages" in load_har(result.har_path)["log"]
+    assert [path for path in log if path != "/favicon.ico"] == ["/"]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    "options", [{"depth": -1}, {"depth": 1, "max_pages": 0}, {"depth": 1, "pause": -1.0}]
+)
+def test_capture_rejects_a_walk_without_bounds(tmp_path: Path, options: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="invalid walk"):
+        capture("https://example.test/", tmp_path / "page.har", **options)
+
+
+@pytest.mark.behaviour
+def test_a_walk_stops_at_once_when_the_first_page_answers_429(tmp_path: Path) -> None:
+    pages = {"/": Page(429, '<a href="/a">a</a>'), "/a": Page(200)}
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None
+    assert result.walk.stopped_by is StopReason.TOO_MANY_REQUESTS
+    assert len(result.walk.pages) == 1
+    assert "/a" not in log
+
+
+@pytest.mark.behaviour
+def test_a_walk_from_a_page_that_ended_on_no_url_has_no_origin(tmp_path: Path) -> None:
+    _, log, result = _walk({"/": _move_to("about:blank")}, tmp_path, depth=1)
+    assert result.walk is not None
+    assert result.walk.origin is None and result.walk.robots is None
+    assert "/robots.txt" not in log
+
+
+@pytest.mark.behaviour
+def test_a_robots_txt_that_redirects_forever_allows_nothing(tmp_path: Path) -> None:
+    pages = {
+        "/": Page(200, '<a href="/a">a</a>'),
+        "/robots.txt": Page(302, location="/robots.txt"),
+        "/a": Page(200),
+    }
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None and result.walk.robots is not None
+    assert result.walk.robots.outcome is RobotsOutcome.UNREACHABLE
+    assert result.walk.robots.status is None
+    assert result.walk.robots.error == "browser_error"
+    assert "/a" not in log
+
+
+@pytest.mark.behaviour
+def test_links_that_the_page_tampered_with_are_not_followed(tmp_path: Path) -> None:
+    script = "<script>Array.prototype.map = function () { return 5; };</script>"
+    pages = {"/": Page(200, f'{script}<a href="/a">a</a>'), "/a": Page(200)}
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None
+    assert result.walk.pages[0].links is None
+    assert "/a" not in log
+
+
+@pytest.mark.behaviour
+def test_links_that_cannot_be_read_are_not_followed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fail(*_: object) -> None:
+        raise PlaywrightError("Execution context was destroyed")
+
+    monkeypatch.setattr(PlaywrightPage, "eval_on_selector_all", fail)
+    pages = {"/": Page(200, '<a href="/a">a</a>'), "/a": Page(200)}
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None
+    assert result.walk.pages[0].links is None
+    assert "/a" not in log
