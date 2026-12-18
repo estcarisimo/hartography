@@ -52,10 +52,12 @@ DEFAULT_PAUSE = 5.0
 ROBOTS_REDIRECTS = 5
 NET_ERROR = re.compile(r"net::(ERR_[A-Z0-9_]+)")
 LINKS = "a[href], area[href]"
-READ_LINKS = (
-    "elements => elements.map(element => "
-    "[element.getAttribute('href'), element.href, element.hasAttribute('download')])"
-)
+READ_LINKS = """elements => elements.map(element => {
+    const href = element.getAttribute("href");
+    let url = href;
+    try { url = new URL(href, element.baseURI).href; } catch (error) {}
+    return [href, url, element.hasAttribute("download")];
+})"""
 
 
 class CaptureError(RuntimeError):
@@ -449,8 +451,9 @@ def _walk(
 ) -> _Walked:
     """Visit the pages of the entry page's origin that its links lead to, breadth first.
 
-    Only the links of a page that ended on the origin with a status below 400 are read, so an
-    error page or a block page leads nowhere. The site's ``robots.txt`` is asked for once,
+    Only the links of a page that ended on the origin, on a URL that ``robots.txt`` allows, with
+    a status below 400 are read, so an error page, a block page or a redirect out of bounds leads
+    nowhere. The site's ``robots.txt`` is asked for once,
     outside the recording, and its rules apply to every page but the entry page. A page that
     answers 429 stops the walk.
 
@@ -533,13 +536,15 @@ def _follow(frontier: Frontier, loaded: _Loaded, depth: int) -> None:
     loaded : _Loaded
         The page.
     depth : int
-        Its depth.
+        Its depth. The entry page's links are read even where ``robots.txt`` disallows it, since
+        it was asked for by name; their targets are checked one by one.
     """
     if (
         loaded.links is not None
         and loaded.status is not None
         and loaded.status < FIRST_ERROR_STATUS
         and origin(loaded.final_url) == frontier.site
+        and (depth == 0 or frontier.robots.allows(loaded.final_url))
     ):
         frontier.add(loaded.links, depth)
 
@@ -874,7 +879,9 @@ def _read_links(page: Page) -> tuple[Link, ...] | None:
     """Return the links of the main frame of a rendered page.
 
     Only ``<a href>`` and ``<area href>`` count: they are what a visitor follows to another
-    page. Forms, scripts, frames and resources do not.
+    page. Forms, scripts, frames and resources do not. Each ``href`` is resolved against the
+    element's base URL, which also works for an ``<a>`` inside an SVG image; one that does not
+    parse is kept as written.
 
     Parameters
     ----------

@@ -136,6 +136,22 @@ def test_a_group_for_hartography_without_rules_allows_everything() -> None:
 
 
 @pytest.mark.behaviour
+def test_robots_ignores_a_byte_order_mark() -> None:
+    assert parse_robots("\ufeffUser-agent: *\nDisallow: /private\n") == (
+        Rule(allow=False, pattern="/private"),
+    )
+
+
+@pytest.mark.behaviour
+def test_robots_lines_end_only_in_cr_lf_or_crlf() -> None:
+    text = "User-agent: *\rDisallow: /a\x0cb\r\nDisallow: /c\u2028d\n"
+    assert parse_robots(text) == (
+        Rule(allow=False, pattern="/a\x0cb"),
+        Rule(allow=False, pattern="/c\u2028d"),
+    )
+
+
+@pytest.mark.behaviour
 def test_rules_outside_any_group_are_ignored() -> None:
     assert parse_robots("Disallow: /\nSitemap: https://www.example.test/map.xml\n") == ()
 

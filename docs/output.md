@@ -26,7 +26,8 @@ are removed. Other headers, sizes, server IPs and TLS details are kept.
   one record per page in the order they were loaded. A page has its `url`, `final_url`, `depth`,
   `status`, `error` (why it did not load, such as `ERR_CONNECTION_REFUSED` or `timeout`), the
   number of `links` read on it, and its requests, failed requests and bytes. The URLs have no query
-  string or fragment, and `query_removed` says whether one was left out. `stopped_by` is `depth`,
+  string or fragment, and `query_removed` says whether one was left out. The path stays, so check
+  it before you share the summary: some sites put a token in the path. `stopped_by` is `depth`,
   `max_pages`, `too_many_requests` or `null`. `not_visited` and `links_skipped` count what was left
   out, with every reason and zeros included.
 - **Every other field adds up all the pages.** With a walk, the hosts, organizations, providers,

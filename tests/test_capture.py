@@ -645,3 +645,32 @@ def test_links_that_cannot_be_read_are_not_followed(
     assert result.walk is not None
     assert result.walk.pages[0].links is None
     assert "/a" not in log
+
+
+@pytest.mark.behaviour
+def test_a_walk_follows_links_inside_an_svg_image(tmp_path: Path) -> None:
+    svg = '<svg><a href="/drawn"><text y="10">drawn</text></a></svg>'
+    pages = {"/": Page(200, f'<a href="/a">a</a>{svg}'), "/a": Page(200), "/drawn": Page(200)}
+    _, log, result = _walk(pages, tmp_path, depth=1)
+    assert result.walk is not None
+    assert result.walk.pages[0].links == 2
+    assert {"/a", "/drawn"} <= set(log)
+
+
+@pytest.mark.behaviour
+def test_a_walk_reads_no_links_of_a_page_that_redirected_to_a_disallowed_url(
+    tmp_path: Path,
+) -> None:
+    pages = {
+        "/": Page(200, '<a href="/go">go</a>'),
+        "/robots.txt": Page(200, "User-agent: *\nDisallow: /private\n"),
+        "/go": Page(302, location="/private/page"),
+        "/private/page": Page(200, '<a href="/private/more">more</a>'),
+    }
+    _, log, result = _walk(pages, tmp_path, depth=2)
+    assert result.walk is not None
+    assert [page.final_url.rsplit("/", 2)[-2:] for page in result.walk.pages][1] == [
+        "private",
+        "page",
+    ]
+    assert "/private/more" not in log

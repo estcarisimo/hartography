@@ -14,6 +14,7 @@ SCHEMES = HTTP_SCHEMES
 DEFAULT_PORTS = {"http": 80, "https": 443}
 ROBOTS_AGENT = "hartography"
 ROBOTS_LIMIT = 500 * 1024
+LINE_BREAK = re.compile(r"\r\n|\r|\n")
 TOO_MANY_REQUESTS = 429
 FIRST_ERROR_STATUS = 400
 
@@ -180,7 +181,8 @@ def parse_robots(text: str, agent: str = ROBOTS_AGENT) -> tuple[Rule, ...]:
     Parameters
     ----------
     text : str
-        The file. Only its first 500 KiB are read.
+        The file. Only its first 500 KiB are read, without a leading byte order mark. Lines end
+        in CR, LF or CRLF.
     agent : str, default "hartography"
         Product token to look for in ``User-agent`` lines, in any case.
 
@@ -192,7 +194,8 @@ def parse_robots(text: str, agent: str = ROBOTS_AGENT) -> tuple[Rule, ...]:
     """
     groups: list[tuple[set[str], list[Rule]]] = []
     in_agents = False
-    for line in text.encode()[:ROBOTS_LIMIT].decode(errors="ignore").splitlines():
+    start = text.encode()[:ROBOTS_LIMIT].decode(errors="ignore").removeprefix("\ufeff")
+    for line in LINE_BREAK.split(start):
         key, _, value = line.split("#", 1)[0].partition(":")
         key, value = key.strip().lower(), value.strip()
         if key == "user-agent":

@@ -44,7 +44,13 @@ different page. A page that redirects counts under the URL it ended on too, so a
 URL is not loaded again.
 
 The links of a page are read only if the page answered with a status below 400 and ended on the same
-origin. An error page, a block page or a page that redirected to another site leads nowhere.
+origin, on a URL that `robots.txt` allows. The first page needs no permission from `robots.txt`,
+but each of its links does. An error page, a block page or a page that redirected out of those
+bounds leads nowhere.
+
+A redirect is known only after the page has loaded. A link that redirects to another site, or to a
+URL that `robots.txt` disallows, is therefore loaded once. Its requests are in the HAR and in the
+tables, and its `final_url` in the summary shows where it ended.
 
 The walk is breadth first. Hartography loads every page one link away, in the order the links appear,
 then every page two links away, and so on.
