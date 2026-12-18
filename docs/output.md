@@ -8,9 +8,10 @@ it was, even with `--force`.
 ## `<host>.har`
 
 The sanitized HAR. With [`--depth`](walk.md), it holds every page that was loaded, each one under
-`log.pages` with its requests under `log.entries`. Response bodies and submitted data (`postData`) are left out, the `cookies`
-lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization` headers
-are removed. Other headers, sizes, server IPs and TLS details are kept.
+`log.pages` with its requests under `log.entries`. Response bodies and submitted data (`postData`)
+are left out, the `cookies` lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and
+`Proxy-Authorization` headers are removed. Other headers, sizes, server IPs and TLS details are
+kept.
 
 > **Before you share a HAR, look through it.** URLs are kept whole and so are custom headers, so a
 > token that a site puts in a query string or in a header such as `X-Api-Key` is still there.
