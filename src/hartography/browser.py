@@ -31,13 +31,15 @@ class BrowserInfo:
 CHANNEL = "chromium"
 
 INSTALL_HINT = (
-    "Chromium for Playwright is not installed. Run `uv run playwright install chromium` "
-    "(add `--with-deps` on a fresh Linux host), or use the container image."
+    "Chromium for Playwright is not installed. Run `playwright install chromium` with the "
+    "Playwright that came with hartography: `uv run playwright install chromium` in a clone. "
+    "Add `--with-deps` on a fresh Linux host, or use the container image."
 )
 
 LAUNCH_HINT = (
     "Chromium is installed but could not be launched. On a fresh Linux host, missing system "
-    "libraries are the usual cause: run `uv run playwright install-deps chromium`."
+    "libraries are the usual cause: run `playwright install-deps chromium`, or "
+    "`uv run playwright install-deps chromium` in a clone."
 )
 
 SANDBOX_HINT = (

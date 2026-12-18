@@ -46,6 +46,7 @@ nav:
       - How to cite: citing.md
       - Contributing: contributing.md
       - Security: security.md
+      - Releasing: releasing.md
 
 validation:
   omitted_files: warn
@@ -96,3 +97,4 @@ plugins:
           - citing.md: How to cite Hartography and its papers
           - contributing.md: Development setup and pull requests
           - security.md: Reporting a vulnerability
+          - releasing.md: How a maintainer cuts a release

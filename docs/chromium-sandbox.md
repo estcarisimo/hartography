@@ -18,7 +18,14 @@ plus one rule that allows `clone` and `unshare`.
 ## Ubuntu 23.10 and later, without Docker
 
 AppArmor restricts user namespaces. Install the profile that allows them for Playwright's Chromium
-only, from the clone:
+only. Without a clone, download the profile of the installed version first:
+
+```bash
+curl -fsSLo security/apparmor-chromium --create-dirs \
+  "https://raw.githubusercontent.com/estcarisimo/hartography/v$(hartography --version | cut -d' ' -f2)/security/apparmor-chromium"
+```
+
+Then install it:
 
 ```bash
 sudo cp security/apparmor-chromium /etc/apparmor.d/hartography-chromium

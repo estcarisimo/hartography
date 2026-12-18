@@ -5,10 +5,10 @@ works on its own, and as a PDF on A4 paper.
 
 ```bash
 # Capture a page and write its report
-uv run hartography capture example.com -o out --report
+hartography capture example.com -o out --report
 
 # Write the report of an earlier capture, without loading the page again
-uv run hartography report out/example.com.summary.json
+hartography report out/example.com.summary.json
 ```
 
 Both commands write `<host>.report.html` and `<host>.report.pdf`. The second one puts them next to

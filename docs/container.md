@@ -13,8 +13,8 @@ the image to `ghcr.io/estcarisimo/hartography`. Each push holds one manifest for
 | `<version>`, such as `0.1.0` | A release tag `v<version>` | No |
 | `latest` | The release published last whose version has no suffix such as `.dev0` or `rc1` | Yes |
 
-There is no release yet. Until the first one, only `main` and `sha-<commit>` exist, and
-`docker pull ghcr.io/estcarisimo/hartography` without a tag fails. Pull requests never publish.
+`docker pull ghcr.io/estcarisimo/hartography` without a tag pulls `latest`. Pull requests never
+publish.
 
 ## Pin the image by its digest
 

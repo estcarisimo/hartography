@@ -89,7 +89,7 @@ and ten more, such as `.to`, whose Wikipedia pages describe use by sites of othe
 them the country is unknown unless you set it:
 
 ```bash
-uv run hartography capture www.gov.co -o out --site-country CO
+hartography capture www.gov.co -o out --site-country CO
 ```
 
 `state` and `global` do not depend on the country.

@@ -17,7 +17,7 @@ papers came from the original tools, not from this package.
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/estcarisimo/hartography/blob/main/LICENSE)
 
-> **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
+> **Status: alpha (0.1.0).** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
 > HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md).
 
@@ -50,41 +50,36 @@ The [documentation site](https://estcarisimo.github.io/hartography/) has every p
 
 ### Installation
 
-Using [uv](https://docs.astral.sh/uv/) (recommended):
+The container image is the simpler path. It holds Chromium and the seccomp profile that Chromium's
+sandbox needs, so you install only Docker. Docker Usage, below, shows the commands.
+
+To install the package from PyPI with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-# Install uv if you haven't already
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Clone and install
-git clone https://github.com/estcarisimo/hartography.git
-cd hartography
-uv sync --locked
+# Install hartography and Playwright's command
+uv tool install hartography --with-executables-from playwright
 
 # Download the Chromium build that matches the Playwright version
-uv run playwright install chromium
-```
-
-Traditional pip installation:
-
-```bash
-git clone https://github.com/estcarisimo/hartography.git
-cd hartography
-pip install -e .
 playwright install chromium
 ```
 
-> **Note:** the package is not on PyPI. Install it from a clone, as shown above, or use the
-> container image.
+With [pipx](https://pipx.pypa.io/):
 
-With pip, run the commands below without `uv run`.
+```bash
+pipx install hartography
+pipx run --spec hartography playwright install chromium
+```
+
+To work on the code, install from a clone as
+[CONTRIBUTING.md](https://github.com/estcarisimo/hartography/blob/main/CONTRIBUTING.md#setup) says,
+and put `uv run` in front of the commands below.
 
 ### System Requirements
 
 - Python 3.12 or higher
-- The libraries Chromium needs. On a fresh Ubuntu or Debian host, Playwright can install them:
-  `uv run playwright install --with-deps chromium`. If it reports that `libatomic.so.1` is missing,
-  as on a minimal Ubuntu image, install the `libatomic1` package first.
+- The libraries Chromium needs. On a fresh Ubuntu or Debian host, Playwright installs them when you
+  add `--with-deps` to the `playwright install` command above. If it reports that `libatomic.so.1`
+  is missing, as on a minimal Ubuntu image, install the `libatomic1` package first.
 - A non-root user that may create user namespaces, for Chromium's sandbox. Ubuntu 23.10 and later
   need [one more step](docs/chromium-sandbox.md#ubuntu-2310-and-later-without-docker).
 - Or only Docker, if you use the [container image](docs/container.md).
@@ -101,13 +96,13 @@ With pip, run the commands below without `uv run`.
 
 ```bash
 # Check that Chromium starts on this host
-uv run hartography doctor
+hartography doctor
 
 # Capture a page: writes example.com.har and example.com.summary.json in ./out
-uv run hartography capture example.com -o out
+hartography capture example.com -o out
 
 # Write its report: example.com.report.html and example.com.report.pdf
-uv run hartography report out/example.com.summary.json
+hartography report out/example.com.summary.json
 ```
 
 The first capture downloads about 10 MB of routing data from CAIDA. To capture the same host again,
@@ -130,10 +125,9 @@ add `--force`.
 
 ### 🐳 Docker Usage
 
-With Docker you need no clone. Each commit on `main` is published as
-`ghcr.io/estcarisimo/hartography:main`, for `linux/amd64` and `linux/arm64`. There is no release
-yet, so there is no version tag and no `latest`. [Container image](docs/container.md) lists the
-tags.
+With Docker you need no clone. Each release is published as
+`ghcr.io/estcarisimo/hartography:<version>` and `latest`, and each commit on `main` with the tag
+`main`, for `linux/amd64` and `linux/arm64`. [Container image](docs/container.md) lists the tags.
 
 Docker reads a seccomp profile from the host. Without it Chromium cannot start its
 [sandbox](docs/chromium-sandbox.md) and the command fails. The image holds the profile, so copy
@@ -141,8 +135,8 @@ it out first:
 
 ```bash
 # Pull the image and pin it by its digest
-docker pull ghcr.io/estcarisimo/hartography:main
-IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/estcarisimo/hartography:main)
+docker pull ghcr.io/estcarisimo/hartography:latest
+IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/estcarisimo/hartography:latest)
 
 # Copy the seccomp profile of this image to the host
 docker run --rm --entrypoint cat "$IMAGE" /usr/share/hartography/seccomp-chromium.json > seccomp-chromium.json
@@ -273,7 +267,7 @@ papers its method follows. GitHub's "Cite this repository" button reads
   author  = {Carisimo, Esteban},
   title   = {Hartography},
   year    = {2026},
-  version = {0.1.0.dev0},
+  version = {0.1.0},
   url     = {https://github.com/estcarisimo/hartography}
 }
 

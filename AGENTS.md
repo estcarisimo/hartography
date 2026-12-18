@@ -5,7 +5,7 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 ## What this is
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
-reports where it is hosted. It is pre-alpha: `--version`, `doctor` and `capture` (with AS,
+reports where it is hosted. It is alpha, at 0.1.0: `--version`, `doctor` and `capture` (with AS,
 organization, provider, control and DNS lookups, TLS probes and an opt-in walk of internal pages)
 and `report` exist.
 
@@ -39,10 +39,13 @@ and `report` exist.
 | `tests/report_data.py` | Synthetic captures for report tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
+| `.github/workflows/pypi.yml` | Uploads the sdist and wheel to PyPI from a `v*` tag on `main`, or to TestPyPI by hand |
+| `.github/scripts/check-release-tag.sh` | Checks that a release tag is on `main` and names the package version, for both publish workflows |
+| `.github/scripts/check-dist.sh` | Checks what the sdist and the wheel hold, and that the wheel installs |
 | `.github/workflows/publish.yml` | Pushes the multi-arch image to `ghcr.io/estcarisimo/hartography` from `main` and `v*` tags |
 | `.github/scripts/check-image.sh` | Offline checks of a built image, shared by CI and the publish workflow |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image. Its other pages include root files for the site |
+| `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image, releasing. Its other pages include root files for the site |
 | `mkdocs.yml` | The documentation site; its `llmstxt` plugin writes `llms.txt` and `llms-full.txt` |
 | `context7.json` | Context7's index of `docs/` and the rules it gives to coding agents |
 | `.github/workflows/pages.yml` | Builds the site from `main` and deploys it to GitHub Pages |
@@ -97,12 +100,15 @@ uv run --locked --only-group docs mkdocs build --strict
   and the `visible` finalizer on, add no scripts, links or `safe` filter, and print no resolver
   address or query string. What does not fit is counted, never dropped in silence.
 - Report examples in the repository or in a PR are synthetic, never a real site with its providers.
-- CAIDA data never goes into the repository or the image: its terms grant use, not
-  redistribution. `check-image.sh` fails if the image holds a file named like a CAIDA dataset.
+- CAIDA data never goes into the repository, the image or the package: its terms grant use, not
+  redistribution. `check-image.sh` and `check-dist.sh` fail on a file named like a CAIDA dataset.
 - The image is built and tested for `linux/amd64` and `linux/arm64` on native runners. Only
   `publish.yml` pushes it, from `main` or a `v*` tag on `main`, never from a pull request or a
   machine. It tags only a digest that passed `check-image.sh` after the push.
   `packages: write` and the attestation permissions belong to its jobs alone.
+- Only `pypi.yml` uploads the package: to PyPI from a `v*` tag on `main`, to TestPyPI from a manual
+  run on `main`. It uses Trusted Publishing, with no token. `id-token: write` belongs to its upload
+  jobs alone, and the PyPI job runs in the `pypi` environment. `docs/releasing.md` has the steps.
 - The image holds `security/seccomp-chromium.json` at `/usr/share/hartography/`, so a user without a
   clone runs the profile of the same commit. Change the profile in `security/` only.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.

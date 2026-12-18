@@ -32,11 +32,10 @@ jobs:
         run: |
           uv run --locked ruff check .
           uv run --locked ruff format --check .
-      - name: The wheel holds the list of networks and the report's template
+      - name: The wheel and the sdist hold what they should, and the wheel installs
         run: |
           uv build --out-dir "$RUNNER_TEMP/dist"
-          unzip -p "$RUNNER_TEMP"/dist/*.whl hartography/networks.toml | cmp - src/hartography/networks.toml
-          unzip -p "$RUNNER_TEMP"/dist/*.whl hartography/templates/report.html | cmp - src/hartography/templates/report.html
+          .github/scripts/check-dist.sh "$RUNNER_TEMP/dist"
       - name: Validate CITATION.cff
         run: uvx --from cffconvert==2.0.0 cffconvert --validate
       - name: Playwright pin matches the base image tag

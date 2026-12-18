@@ -1,17 +1,17 @@
 # Commands and options
 
-Run these commands from the clone. If you installed with pip, leave out `uv run`.
+These commands run `hartography` as PyPI installs it. In a clone, put `uv run` in front of them.
 
 | Command | What it does |
 | --- | --- |
-| `uv run hartography --version` | Prints the version |
-| `uv run hartography --help` | Prints the help |
-| `uv run hartography doctor` | Launches headless Chromium and prints its version and executable |
-| `uv run hartography capture <url>` | Loads a page, saves its HAR and a summary, and prints the tables |
-| `uv run hartography report <summary>` | Writes the [report](report.md) of an earlier capture from its summary, without loading the page |
+| `hartography --version` | Prints the version |
+| `hartography --help` | Prints the help |
+| `hartography doctor` | Launches headless Chromium and prints its version and executable |
+| `hartography capture <url>` | Loads a page, saves its HAR and a summary, and prints the tables |
+| `hartography report <summary>` | Writes the [report](report.md) of an earlier capture from its summary, without loading the page |
 
-`uv run python -m hartography` runs the same program. To log debug messages to stderr, put `-v` or
-`--verbose` before the command: `uv run hartography -v capture example.com -o out`.
+`python -m hartography` runs the same program. To log debug messages to stderr, put `-v` or
+`--verbose` before the command: `hartography -v capture example.com -o out`.
 
 ## Capture options
 
@@ -76,48 +76,48 @@ Chromium does not load an error that has no body. The capture then fails with
 
 ```bash
 # A full URL; the files are still named after the host
-uv run hartography capture https://www.example.com/path -o out
+hartography capture https://www.example.com/path -o out
 
 # Keep recording for 5 s after the load event, wait up to 60 s for it
-uv run hartography capture https://www.example.com/ -o out --force --settle 5 --timeout 60
+hartography capture https://www.example.com/ -o out --force --settle 5 --timeout 60
 
 # Overwrite an earlier capture of the same host
-uv run hartography capture example.com -o out --force
+hartography capture example.com -o out --force
 
 # Do not look up AS numbers and organizations; nothing is downloaded from CAIDA
-uv run hartography capture example.com -o out --force --no-routing
+hartography capture example.com -o out --force --no-routing
 
 # Use CAIDA's newest snapshots on or before a day
-uv run hartography capture example.com -o out --force --routing-date 2026-11-30
+hartography capture example.com -o out --force --routing-date 2026-11-30
 
 # Use only routing data that an earlier run downloaded
-uv run hartography capture example.com -o out --force --routing-offline
+hartography capture example.com -o out --force --routing-offline
 
 # Say which country the site serves, to tell local networks from foreign ones
-uv run hartography capture example.com -o out --force --site-country US
+hartography capture example.com -o out --force --site-country US
 
 # Do not send the page's host names to any DNS resolver
-uv run hartography capture example.com -o out --force --no-dns
+hartography capture example.com -o out --force --no-dns
 
 # Ask only the system's resolver, or choose others by name or IP address
-uv run hartography capture example.com -o out --force --dns-resolver system
-uv run hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
+hartography capture example.com -o out --force --dns-resolver system
+hartography capture example.com -o out --force --dns-resolver quad9 --dns-resolver 1.0.0.1
 
 # Do not open extra TLS connections to the page's servers
-uv run hartography capture example.com -o out --force --no-tls-probe
+hartography capture example.com -o out --force --no-tls-probe
 
 # Wait longer for servers that are slow to answer the TLS probes
-uv run hartography capture example.com -o out --force --tls-timeout 10
+hartography capture example.com -o out --force --tls-timeout 10
 
 # Load the page and the pages of the same origin that it links to
-uv run hartography capture example.com -o out --force --depth 1
+hartography capture example.com -o out --force --depth 1
 
 # Go two links deep, load at most 20 pages, and wait 10 s before each page
-uv run hartography capture example.com -o out --force --depth 2 --max-pages 20 --pause 10
+hartography capture example.com -o out --force --depth 2 --max-pages 20 --pause 10
 
 # Write the report too, or write it later from the summary
-uv run hartography capture example.com -o out --force --report
-uv run hartography report out/example.com.summary.json --force
+hartography capture example.com -o out --force --report
+hartography report out/example.com.summary.json --force
 ```
 
 ## Exit codes

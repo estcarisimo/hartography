@@ -6,10 +6,10 @@ and the report then add up the requests of every page that was loaded.
 
 ```bash
 # Load example.com and the pages of https://example.com that it links to
-uv run hartography capture example.com -o out --depth 1
+hartography capture example.com -o out --depth 1
 
 # Go two links deep, load at most 20 pages, and wait 10 s before each page
-uv run hartography capture example.com -o out --force --depth 2 --max-pages 20 --pause 10
+hartography capture example.com -o out --force --depth 2 --max-pages 20 --pause 10
 ```
 
 | Option | Default | What it does |

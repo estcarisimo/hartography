@@ -8,7 +8,7 @@ tracks them by moving its Playwright pin and base image.
 
 ## Supported versions
 
-Only `main`. There are no releases yet and no maintained older branches.
+The latest release and `main`. There are no maintained older branches.
 
 ## Reporting a vulnerability
 
