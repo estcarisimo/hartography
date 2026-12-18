@@ -91,7 +91,8 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
 - CAIDA data never goes into the repository or the image: its terms grant use, not
   redistribution. `check-image.sh` fails if the image holds a file named like a CAIDA dataset.
 - The image is built and tested for `linux/amd64` and `linux/arm64` on native runners. Only
-  `publish.yml` pushes it, from `main` or a `v*` tag, never from a pull request or a machine.
+  `publish.yml` pushes it, from `main` or a `v*` tag on `main`, never from a pull request or a
+  machine. It tags only a digest that passed `check-image.sh` after the push.
   `packages: write` and the attestation permissions belong to its jobs alone.
 - The image holds `security/seccomp-chromium.json` at `/usr/share/hartography/`, so a user without a
   clone runs the profile of the same commit. Change the profile in `security/` only.

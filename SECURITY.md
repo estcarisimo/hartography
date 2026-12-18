@@ -80,6 +80,7 @@ before public disclosure.
   are enabled.
 - Container: official Playwright base image pinned by tag and digest, non-root user,
   Chromium's sandbox on. Only `.github/workflows/publish.yml` pushes the image, from `main` or a
-  `v*` tag, with a build provenance attestation for each manifest.
+  `v*` tag on `main`. It tags only a digest that passed its checks after the push, and attests its
+  build provenance.
 - Process: no direct pushes to `main` (`protect-main` ruleset), independent review of every PR
   (`.github/REVIEW.md`), CI green before merge.

@@ -51,12 +51,19 @@ image is the same file as `security/seccomp-chromium.json`.
 The `docker` check of every pull request builds the image on a native runner for each
 architecture: `ubuntu-24.04` for `linux/amd64` and `ubuntu-24.04-arm` for `linux/arm64`. Both runs
 start Chromium with `doctor`, capture `example.com`, write its report without a network, and look
-up organizations with CAIDA's data. The publish workflow repeats the offline checks of
-[`.github/scripts/check-image.sh`](../.github/scripts/check-image.sh) before it pushes. Those
-checks include that no file in the image has the name of a CAIDA dataset and that `/cache` is
+up organizations with CAIDA's data when CAIDA can be reached.
+
+The offline checks are in [`.github/scripts/check-image.sh`](../.github/scripts/check-image.sh).
+They include that no file in the image has the name of a CAIDA dataset and that `/cache` is
 empty. CAIDA's terms do not allow redistribution of its data, so the image downloads it at run
 time into the `/cache` volume.
 
-The publish workflow also writes a build provenance attestation for each manifest it pushes, with
-[`actions/attest`](https://github.com/actions/attest).
+The publish workflow builds each architecture once and pushes it by digest, without a tag. It
+pulls that digest back and runs `check-image.sh` on it. Only when both architectures pass does it
+write the multi-arch manifest and its tags. A version tag must point to a commit on `main` and
+name the version in `pyproject.toml`. An image that fails its checks stays in GHCR without a tag.
+
+The publish workflow also writes a build provenance attestation for each manifest it tags, with
+[`actions/attest`](https://github.com/actions/attest). GitHub stores it with the repository's
+attestations, not in GHCR, and the summary of the publish run links to it.
 
