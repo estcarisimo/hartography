@@ -98,6 +98,7 @@ NOT_VISITED = {
 SKIPPED = {
     LinkSkip.OTHER_ORIGIN: "to other sites",
     LinkSkip.ROBOTS_TXT: "disallowed by robots.txt",
+    LinkSkip.CDN_CGI: "to Cloudflare's /cdn-cgi/",
     LinkSkip.NOT_HTTP: "not HTTP",
     LinkSkip.FRAGMENT: "to a fragment",
     LinkSkip.DOWNLOAD: "downloads",
@@ -1179,7 +1180,8 @@ def _walk_section(walk: dict[str, Any]) -> WalkSection:
     Parameters
     ----------
     walk : dict
-        The summary's ``walk``.
+        The summary's ``walk``. One written before ``cdn_cgi`` was a reason has no count for it:
+        that version followed those links, so it skipped none.
 
     Returns
     -------
@@ -1200,9 +1202,9 @@ def _walk_section(walk: dict[str, Any]) -> WalkSection:
         if walk["not_visited"][reason]
     ]
     skipped = [
-        f"{count(walk['links_skipped'][reason], 'link')} {text}"
+        f"{count(walk['links_skipped'].get(reason, 0), 'link')} {text}"
         for reason, text in SKIPPED.items()
-        if walk["links_skipped"][reason]
+        if walk["links_skipped"].get(reason, 0)
     ]
     return WalkSection(
         origin=walk["origin"] or "",

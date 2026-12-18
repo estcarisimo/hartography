@@ -220,9 +220,17 @@ def test_the_frontier_counts_each_skipped_target_once() -> None:
         Link("https://other.example.test/", "https://other.example.test/", False),
         _link("/private/a"),
         _link("/private/a#again"),
+        _link("/cdn-cgi/content?id=1"),
+        _link("/cdn-cgi/content?id=1#again"),
+        _link("/cdn-cgi/l/email-protection"),
+        _link("/cdn-cgi"),
+        _link("/not-cdn-cgi/"),
     ]
     frontier.add(links, 0)
-    assert frontier.pending == 0
+    assert [frontier.pop()[0] for _ in range(frontier.pending)] == [
+        f"{SITE}/cdn-cgi",
+        f"{SITE}/not-cdn-cgi/",
+    ]
     assert frontier.skipped == Counter(
         {
             LinkSkip.FRAGMENT: 1,
@@ -231,6 +239,7 @@ def test_the_frontier_counts_each_skipped_target_once() -> None:
             LinkSkip.DOWNLOAD: 1,
             LinkSkip.OTHER_ORIGIN: 2,
             LinkSkip.ROBOTS_TXT: 1,
+            LinkSkip.CDN_CGI: 2,
         }
     )
 
@@ -322,5 +331,6 @@ def test_a_walk_record_has_every_reason_and_no_query_string() -> None:
         "malformed": 0,
         "download": 0,
         "other_origin": 0,
+        "cdn_cgi": 0,
         "robots_txt": 0,
     }

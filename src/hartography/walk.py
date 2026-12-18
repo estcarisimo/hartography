@@ -12,6 +12,7 @@ from hartography.har import HTTP_SCHEMES, answered, entry_bytes, is_failed, requ
 
 SCHEMES = HTTP_SCHEMES
 DEFAULT_PORTS = {"http": 80, "https": 443}
+CDN_CGI = "/cdn-cgi/"
 ROBOTS_AGENT = "hartography"
 ROBOTS_LIMIT = 500 * 1024
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
@@ -27,6 +28,7 @@ class LinkSkip(StrEnum):
     MALFORMED = "malformed"
     DOWNLOAD = "download"
     OTHER_ORIGIN = "other_origin"
+    CDN_CGI = "cdn_cgi"
     ROBOTS_TXT = "robots_txt"
 
 
@@ -546,7 +548,8 @@ class Frontier:
         -------
         tuple of LinkSkip and str or None
             The reason and what identifies the target, so that each one is counted once, or
-            ``None`` for a candidate.
+            ``None`` for a candidate. A path under ``/cdn-cgi/`` belongs to Cloudflare, which
+            serves it on every site it proxies, not to the site.
         """
         if link.href.strip().startswith("#"):
             return LinkSkip.FRAGMENT, f"#{link.url}"
@@ -559,4 +562,6 @@ class Frontier:
             return LinkSkip.DOWNLOAD, f"download {normalized}"
         if origin(normalized) != self.site:
             return LinkSkip.OTHER_ORIGIN, normalized
+        if urlsplit(normalized).path.startswith(CDN_CGI):
+            return LinkSkip.CDN_CGI, normalized
         return None

@@ -191,7 +191,8 @@ WALK_HOME = (
     '<a href="http://localhost:{port}/external">elsewhere</a> '
     '<a href="/private/report">private</a> <a href="/broken">broken</a> '
     '<a href="/empty-error">empty error</a> <a href="/file.zip" download>file</a> '
-    '<a href="/c?token=walk-secret">c</a> <form action="/submitted"><input name="q"></form>'
+    '<a href="/c?token=walk-secret">c</a> <form action="/submitted"><input name="q"></form> '
+    '<a href="/cdn-cgi/content?id=1">injected</a> <a href="/cdn-cgi/l/email-protection">mail</a>'
 )
 WALK_SITE = {
     "/": Page(200, WALK_HOME),

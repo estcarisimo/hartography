@@ -34,6 +34,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- A walk (`capture --depth`) no longer follows links whose path starts with `/cdn-cgi/`, which
+  Cloudflare serves on every site it proxies. A capture of a Cloudflare site spent one of its page
+  slots on `/cdn-cgi/content`. The summary counts these links as `cdn_cgi` in `links_skipped`, and
+  the terminal and the report count them too. The summary stays at schema 2. `hartography report`
+  reads summaries without the new key. See `docs/walk.md`.
 - `hartography capture --depth N` also loads the pages that the page links to, breadth first, up to
   `N` links away. It follows `<a>` and `<area>` links of the same origin only (scheme, host name and
   port), loads each page once in a new browser context, honors `robots.txt` as RFC 9309 reads it,

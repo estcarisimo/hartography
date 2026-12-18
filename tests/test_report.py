@@ -31,6 +31,7 @@ from hartography.report import (
     size,
 )
 from hartography.tls import ProbeOutcome, ValidationFailure
+from hartography.walk import LinkSkip
 
 SOURCE = "www.example.test.summary.json"
 
@@ -456,3 +457,23 @@ def test_a_summary_of_schema_1_is_read_as_one_page(tmp_path: Path) -> None:
     report = load_report(path)
     assert report.walk is None
     assert report.facts == _report(tmp_path).facts
+
+
+@pytest.mark.behaviour
+def test_links_to_cdn_cgi_are_counted_in_the_note(tmp_path: Path) -> None:
+    walk = synthetic_walk(3)
+    walk.skipped[LinkSkip.CDN_CGI] = 2
+    report = _report(tmp_path, walk=walk)
+    assert report.walk is not None
+    assert "2 links to Cloudflare's /cdn-cgi/" in report.walk.skipped
+
+
+@pytest.mark.behaviour
+def test_a_schema_2_walk_without_the_cdn_cgi_count_is_read(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path, walk=synthetic_walk(3))
+    del summary["walk"]["links_skipped"]["cdn_cgi"]
+    path = tmp_path / SOURCE
+    path.write_text(json.dumps(summary))
+    report = load_report(path)
+    assert report.walk is not None
+    assert "cdn-cgi" not in report.walk.skipped

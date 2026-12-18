@@ -66,6 +66,7 @@ NOT_VISITED = {
 SKIPPED = {
     LinkSkip.OTHER_ORIGIN: "to other sites",
     LinkSkip.ROBOTS_TXT: "disallowed by robots.txt",
+    LinkSkip.CDN_CGI: "to Cloudflare's /cdn-cgi/",
     LinkSkip.NOT_HTTP: "not HTTP(S)",
     LinkSkip.FRAGMENT: "to a fragment",
     LinkSkip.DOWNLOAD: "downloads",
