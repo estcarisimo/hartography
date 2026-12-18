@@ -32,6 +32,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- The container image is built for `linux/amd64` and `linux/arm64`, and each commit on `main` is
+  published as `ghcr.io/estcarisimo/hartography:main`, with a `sha-<commit>` tag and a build
+  provenance attestation. Release tags `v<version>` will publish `<version>`, and `latest` for a
+  version without a suffix. The image holds its seccomp profile at
+  `/usr/share/hartography/seccomp-chromium.json`, so it runs without a clone. See
+  `docs/container.md`.
 - `hartography report <host>.summary.json` writes a one-page report that says where the site is hosted,
   as a self-contained HTML file and an A4 PDF, from an earlier capture and without the network.
   `hartography capture --report` writes it right after the capture. It opens with who served most of

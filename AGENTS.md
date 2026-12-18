@@ -37,8 +37,10 @@ organization, provider, control and DNS lookups, and TLS probes) and `report` ex
 | `tests/report_data.py` | Synthetic captures for report tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
 | `Dockerfile` | Image on `mcr.microsoft.com/playwright/python`, pinned by tag and digest |
+| `.github/workflows/publish.yml` | Pushes the multi-arch image to `ghcr.io/estcarisimo/hartography` from `main` and `v*` tags |
+| `.github/scripts/check-image.sh` | Offline checks of a built image, shared by CI and the publish workflow |
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
-| `docs/` | Reference, one topic per file: options, attribution, providers and control, report, DNS, TLS probes, output files, sandbox |
+| `docs/` | Reference, one topic per file: options, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
 
 ## Commands
@@ -87,7 +89,12 @@ docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json
   address or query string. What does not fit is counted, never dropped in silence.
 - Report examples in the repository or in a PR are synthetic, never a real site with its providers.
 - CAIDA data never goes into the repository or the image: its terms grant use, not
-  redistribution.
+  redistribution. `check-image.sh` fails if the image holds a file named like a CAIDA dataset.
+- The image is built and tested for `linux/amd64` and `linux/arm64` on native runners. Only
+  `publish.yml` pushes it, from `main` or a `v*` tag, never from a pull request or a machine.
+  `packages: write` and the attestation permissions belong to its jobs alone.
+- The image holds `security/seccomp-chromium.json` at `/usr/share/hartography/`, so a user without a
+  clone runs the profile of the same commit. Change the profile in `security/` only.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.
 - The README stays short: what a newcomer needs up to a first capture. Reference detail goes in
   `docs/`, one topic per file, linked from the README.

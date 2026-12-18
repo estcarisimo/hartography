@@ -122,32 +122,44 @@ add `--force`.
 | [The report](docs/report.md) | What the HTML and the PDF show, and what to check before sharing them |
 | [Output files](docs/output.md) | What the HAR and the summary hold |
 | [Chromium sandbox](docs/chromium-sandbox.md) | What the sandbox needs in Docker and on Ubuntu |
+| [Container image](docs/container.md) | Tags, pinning by digest, the seccomp profile and what CI checks |
 
 ### 🐳 Docker Usage
 
-Run these from the clone, because Docker reads the seccomp profile from the host. Without the
-profile Chromium cannot start its [sandbox](docs/chromium-sandbox.md) and the command fails.
+With Docker you need no clone. Each commit on `main` is published as
+`ghcr.io/estcarisimo/hartography:main`, for `linux/amd64` and `linux/arm64`. There is no release
+yet, so there is no version tag and no `latest`. [Container image](docs/container.md) lists the
+tags.
+
+Docker reads a seccomp profile from the host. Without it Chromium cannot start its
+[sandbox](docs/chromium-sandbox.md) and the command fails. The image holds the profile, so copy
+it out first:
 
 ```bash
-# Build the image
-docker build -t hartography .
+# Pull the image and pin it by its digest
+docker pull ghcr.io/estcarisimo/hartography:main
+IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/estcarisimo/hartography:main)
 
-# Check that Chromium starts inside it
-docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
-  hartography doctor
+# Copy the seccomp profile of this image to the host
+docker run --rm --entrypoint cat "$IMAGE" /usr/share/hartography/seccomp-chromium.json > seccomp-chromium.json
+
+# Check that Chromium starts inside the image
+docker run --rm --ipc=host --security-opt seccomp=seccomp-chromium.json "$IMAGE" doctor
 
 # Capture into ./out on the host, and keep CAIDA's routing data in a volume
 mkdir -p out
-docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+docker run --rm --ipc=host --security-opt seccomp=seccomp-chromium.json \
   --user "$(id -u):$(id -g)" -v "$PWD/out:/out" -v hartography-cache:/cache \
-  hartography capture example.com
+  "$IMAGE" capture example.com
 ```
+
+To build the image from a clone instead, run `docker build -t hartography .` and set
+`IMAGE=hartography`.
 
 The image runs as the non-root `pwuser` of the Playwright base image, or as the user given with
 `--user`, which must not be root. It keeps routing data in `/cache`, which any user can write to.
 Without the volume each run downloads the data again. The cached files belong to the user who
-downloaded them, so use one volume per `--user`. The image is built for `linux/amd64` today;
-`linux/arm64` (Raspberry Pi) is planned.
+downloaded them, so use one volume per `--user`.
 
 ## 🏗️ Architecture
 
