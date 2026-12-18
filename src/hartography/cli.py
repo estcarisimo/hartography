@@ -1,8 +1,12 @@
 """Command-line interface."""
 
+import errno
 import logging
+import os
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -23,6 +27,8 @@ from hartography.dns import (
 )
 from hartography.har import load_har, summarize
 from hartography.providers import identify_providers
+from hartography.render import print_pdf, render_html
+from hartography.report import ReportError, file_stem, load_report
 from hartography.routing import RoutingData, default_cache_dir, load_routing
 from hartography.rules import load_rules
 from hartography.summary import (
@@ -237,6 +243,10 @@ def capture_command(
             f"(default: {DEFAULT_TLS_TIMEOUT:g}).",
         ),
     ] = None,
+    report: Annotated[
+        bool,
+        typer.Option("--report", help="Also write <host>.report.html and <host>.report.pdf."),
+    ] = False,
 ) -> None:
     """Load a page in Chromium, write its HAR and a per-host summary, and print a table.
 
@@ -275,6 +285,8 @@ def capture_command(
     tls_timeout : float or None
         Seconds to wait for each connection and each handshake of the TLS probes, or ``None`` for
         the default.
+    report : bool
+        Also write the report, as HTML and as PDF.
 
     Raises
     ------
@@ -285,9 +297,10 @@ def capture_command(
     typer.Exit
         With code 1 when an output file exists without ``--force``, the system has no DNS
         resolver configured or no CA certificates, the routing data cannot be loaded, Chromium
-        cannot be launched or the page does not load. The resolvers are chosen and the CA
-        certificates and the routing data are loaded before the page, so none of them can cost a
-        finished capture.
+        cannot be launched, the page does not load or the report cannot be made. The resolvers
+        are chosen and the CA certificates and the routing data are loaded before the page, so
+        none of them can cost a finished capture. A report that fails leaves the HAR and the
+        summary in place.
     """
     try:
         target = normalize_url(url)
@@ -309,10 +322,8 @@ def capture_command(
     stem = _file_stem(target)
     har_path = output_dir / f"{stem}.har"
     summary_path = output_dir / f"{stem}.summary.json"
-    existing = [path for path in (har_path, summary_path) if path.exists()]
-    if existing and not force:
-        typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
-        raise typer.Exit(code=1)
+    report_paths = _report_paths(output_dir, stem)
+    _refuse_to_overwrite((har_path, summary_path, *(report_paths if report else ())), force=force)
     resolvers = () if no_dns else _choose_resolvers(dns_resolver)
     trust_store = None if no_tls_probe else _load_trust_store()
     routing_data = (
@@ -399,6 +410,161 @@ def capture_command(
         typer.echo(f"Probes:  {format_probes(tls)}")
     typer.echo(f"HAR:     {har_path}")
     typer.echo(f"Summary: {summary_path}")
+    if report:
+        _write_report(summary_path, report_paths)
+
+
+@app.command(
+    "report",
+    help="Write a capture's report as HTML and PDF from its summary, without loading the page.",
+)
+def report_command(
+    summary: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            resolve_path=True,
+            help="The <host>.summary.json file that `capture` wrote.",
+        ),
+    ],
+    output_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--output-dir",
+            "-o",
+            file_okay=False,
+            dir_okay=True,
+            writable=True,
+            resolve_path=True,
+            help="Directory for <host>.report.html and <host>.report.pdf; created if missing "
+            "(default: the summary's directory).",
+        ),
+    ] = None,
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite existing output files.")
+    ] = False,
+) -> None:
+    """Write a capture's report as HTML and PDF from its summary, without loading the page.
+
+    Parameters
+    ----------
+    summary : pathlib.Path
+        Summary that ``capture`` wrote.
+    output_dir : pathlib.Path or None
+        Directory for the report, or ``None`` for the directory of the summary.
+    force : bool
+        Overwrite existing output files.
+
+    Raises
+    ------
+    typer.Exit
+        With code 1 when a file of the report exists without ``--force``, the summary cannot be
+        read or its ``schema`` is not supported, or Chromium cannot print the PDF.
+    """
+    paths = _report_paths(output_dir or summary.parent, file_stem(summary))
+    _refuse_to_overwrite(paths, force=force)
+    _write_report(summary, paths)
+
+
+def _report_paths(directory: Path, stem: str) -> tuple[Path, Path]:
+    """Return the paths of a report's files.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        Where the files go.
+    stem : str
+        What they are named after.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        The HTML file and the PDF file.
+    """
+    return directory / f"{stem}.report.html", directory / f"{stem}.report.pdf"
+
+
+def _refuse_to_overwrite(paths: Iterable[Path], *, force: bool) -> None:
+    """Exit if a file would be overwritten without the user's permission.
+
+    Parameters
+    ----------
+    paths : Iterable of pathlib.Path
+        The files to write.
+    force : bool
+        Whether the user allows it.
+
+    Raises
+    ------
+    typer.Exit
+        With code 1 when one of the files exists and ``force`` is false.
+    """
+    existing = [path for path in paths if path.exists()]
+    if existing and not force:
+        typer.echo(f"{existing[0]} already exists; pass --force to overwrite it.", err=True)
+        raise typer.Exit(code=1)
+
+
+def _write_report(summary_path: Path, paths: tuple[Path, Path]) -> None:
+    """Make the report of a summary and print where it is, or exit with the reason.
+
+    Neither file is written unless both could be made. They are written to a temporary directory
+    first, so a failed write leaves no half of a report.
+
+    Parameters
+    ----------
+    summary_path : pathlib.Path
+        The summary.
+    paths : tuple of pathlib.Path
+        The HTML file and the PDF file.
+
+    Raises
+    ------
+    typer.Exit
+        With code 1 when the summary cannot be used, Chromium cannot print the PDF or the files
+        cannot be written.
+    """
+    html_path, pdf_path = paths
+    try:
+        html = render_html(load_report(summary_path))
+        pdf = print_pdf(html)
+    except (BrowserUnavailableError, ReportError) as error:
+        typer.echo(f"No report was written. {error}", err=True)
+        raise typer.Exit(code=1) from error
+    try:
+        _write_together({html_path: html.encode(), pdf_path: pdf})
+    except OSError as error:
+        typer.echo(f"No report was written. {error}", err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"Report:  {html_path}")
+    typer.echo(f"PDF:     {pdf_path}")
+
+
+def _write_together(files: Mapping[Path, bytes]) -> None:
+    """Write several files of one directory, or none of them.
+
+    Parameters
+    ----------
+    files : Mapping of pathlib.Path to bytes
+        What to write. Files that exist are replaced.
+
+    Raises
+    ------
+    OSError
+        If the directory cannot be written to, or one of the paths is a directory.
+    """
+    directory = next(iter(files)).parent
+    directory.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        if path.is_dir():
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), str(path))
+    with TemporaryDirectory(dir=directory, prefix=".report-") as temporary:
+        for path, content in files.items():
+            (Path(temporary) / path.name).write_bytes(content)
+        for path in files:
+            (Path(temporary) / path.name).replace(path)
 
 
 def _load_routing(

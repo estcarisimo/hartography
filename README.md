@@ -19,7 +19,7 @@ papers came from the original tools, not from this package.
 
 > **Status: pre-alpha.** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
-> HTTPS host. The report is not implemented yet; see [CHANGELOG.md](CHANGELOG.md).
+> HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ Features
 
@@ -35,6 +35,7 @@ papers came from the original tools, not from this package.
   and whether the resolvers agree.
 - 🔐 **TLS Checks of Our Own**: a separate handshake with each HTTPS server of the page says whether
   its certificate is valid and when it expires.
+- 📄 **One-Page Report**: where the site is hosted, as a self-contained HTML file and a PDF.
 - 🧱 **Chromium Sandbox On**: in the container too. If the sandbox cannot start, the capture fails.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
   browser version tied to the Playwright version.
@@ -101,6 +102,9 @@ uv run hartography doctor
 
 # Capture a page: writes example.com.har and example.com.summary.json in ./out
 uv run hartography capture example.com -o out
+
+# Write its report: example.com.report.html and example.com.report.pdf
+uv run hartography report out/example.com.summary.json
 ```
 
 The first capture downloads about 10 MB of routing data from CAIDA. To capture the same host again,
@@ -115,6 +119,7 @@ add `--force`.
 | [Providers and control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
 | [DNS lookups](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |
 | [TLS probes](docs/tls.md) | The extra handshakes, the `PROBE` column and the trust store |
+| [The report](docs/report.md) | What the HTML and the PDF show, and what to check before sharing them |
 | [Output files](docs/output.md) | What the HAR and the summary hold |
 | [Chromium sandbox](docs/chromium-sandbox.md) | What the sandbox needs in Docker and on Ubuntu |
 

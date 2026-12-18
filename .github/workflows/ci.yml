@@ -32,10 +32,11 @@ jobs:
         run: |
           uv run --locked ruff check .
           uv run --locked ruff format --check .
-      - name: The wheel holds the list of networks
+      - name: The wheel holds the list of networks and the report's template
         run: |
           uv build --out-dir "$RUNNER_TEMP/dist"
           unzip -p "$RUNNER_TEMP"/dist/*.whl hartography/networks.toml | cmp - src/hartography/networks.toml
+          unzip -p "$RUNNER_TEMP"/dist/*.whl hartography/templates/report.html | cmp - src/hartography/templates/report.html
       - name: Validate CITATION.cff
         run: uvx --from cffconvert==2.0.0 cffconvert --validate
       - name: Playwright pin matches the base image tag
@@ -166,6 +167,13 @@ jobs:
           assert probe["outcome"] == "completed"
           assert probe["validation"]["valid"] is True
           PY
+      - name: The image writes a report without a network
+        run: |
+          docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json \
+            --network none --user "$(id -u):$(id -g)" -v "$PWD/capture:/out" \
+            hartography:ci report example.com.summary.json
+          grep -q '<title>Hartography report: example.com</title>' capture/example.com.report.html
+          test "$(head -c 5 capture/example.com.report.pdf)" = "%PDF-"
       - name: The image looks up organizations with CAIDA's data, then again offline
         run: |
           mkdir -p routing

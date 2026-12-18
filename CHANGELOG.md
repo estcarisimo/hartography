@@ -32,6 +32,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `hartography report <host>.summary.json` writes a one-page report that says where the site is hosted,
+  as a self-contained HTML file and an A4 PDF, from an earlier capture and without the network.
+  `hartography capture --report` writes it right after the capture. It opens with who served most of
+  the bytes, warns if the page is an error page, and counts what it leaves out. It shows no query
+  strings and no resolver addresses. See `docs/report.md`.
 - `hartography capture` says which CDN or cloud served each request and who controls the network behind
   it, from a list of networks that ships with the package. The provider comes from the server's
   address; CNAME targets, host names and response headers that point to another one are shown as
