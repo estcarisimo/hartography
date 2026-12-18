@@ -37,8 +37,10 @@ fi
 echo "The README on PyPI links to the documentation site, not to files of the repository"
 readme=$(unzip -p "$wheel" "hartography-$version.dist-info/METADATA")
 grep -q 'https://estcarisimo.github.io/hartography/report/' <<<"$readme"
-if grep -E '\]\((docs/|[A-Z]+\.md)' <<<"$readme"; then
-  echo "::error::the README on PyPI has relative links"
+relative=$(grep -oE '\]\([^)]*\)' <<<"$readme" | grep -vE '^\]\((https?://|mailto:|#)' || true)
+if [ -n "$relative" ]; then
+  echo "::error::the README on PyPI has relative links:"
+  echo "$relative"
   exit 1
 fi
 

@@ -31,9 +31,11 @@ class BrowserInfo:
 CHANNEL = "chromium"
 
 INSTALL_HINT = (
-    "Chromium for Playwright is not installed. Run `playwright install chromium` with the "
-    "Playwright that came with hartography: `uv run playwright install chromium` in a clone. "
-    "Add `--with-deps` on a fresh Linux host, or use the container image."
+    "Chromium for Playwright is not installed. Install it with the Playwright that came with "
+    "hartography: `playwright install chromium` after `uv tool install`, "
+    "`pipx run --spec hartography playwright install chromium` after `pipx install`, or "
+    "`uv run playwright install chromium` in a clone. Add `--with-deps` on a fresh Linux host, "
+    "or use the container image."
 )
 
 LAUNCH_HINT = (

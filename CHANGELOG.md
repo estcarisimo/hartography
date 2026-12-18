@@ -24,7 +24,8 @@ The first release, on PyPI as `hartography` and on GHCR as `0.1.0` and `latest`.
 - The sdist holds the package, the sandbox profiles and the project files, no longer the tests or
   the workflows. CI fails if the wheel or the sdist holds any other file, or a file named like a
   CAIDA dataset.
-- The missing-browser hint says `playwright install chromium`, with `uv run` only in a clone.
+- The missing-browser hint names the install command after `uv tool install`, after `pipx install`
+  and in a clone.
 - The status is alpha.
 - The container image no longer holds uv's download cache, 205 MB unpacked. Its compressed size went
   from 1.29 GB to 1.22 GB on `linux/amd64` and from 1.27 GB to 1.20 GB on `linux/arm64`.

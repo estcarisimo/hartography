@@ -14,7 +14,9 @@ other fails.
 
 ## Settings that must exist
 
-On PyPI, a trusted publisher for the project `hartography` with these values:
+On PyPI, a trusted publisher for the project `hartography`. Before the first release the project
+does not exist yet, so add it under **Publishing > Add a new pending publisher**. The first upload
+creates the project. The publisher has these values:
 
 | Field | Value |
 | --- | --- |
@@ -23,13 +25,17 @@ On PyPI, a trusted publisher for the project `hartography` with these values:
 | Workflow | `pypi.yml` |
 | Environment | `pypi` |
 
-In the repository's **Settings > Environments**, an environment named `pypi`. A required reviewer
-on it is optional. With one, the upload waits until that person approves it on the run's page.
+In the repository's **Settings > Environments**, an environment named `pypi`. Under
+**Deployment branches and tags**, choose **Selected branches and tags** and add the tag rule `v*`.
+PyPI checks the workflow file and the environment, not the ref, so this rule keeps a run from a
+branch out of the environment. A required reviewer is optional. With one, the upload waits until
+that person approves it on the run's page.
 
 The `protect-version-tags` ruleset lets only admins create, move or delete a `v*` tag.
 
-For a trial upload to TestPyPI, add a trusted publisher on test.pypi.org with the same values and
-the environment `testpypi`, and create that environment in the repository too.
+For a trial upload to TestPyPI, add a pending publisher on test.pypi.org with the same values and
+the environment `testpypi`. Create that environment in the repository too, restricted to the
+branch `main`.
 
 ## Cut a release
 
