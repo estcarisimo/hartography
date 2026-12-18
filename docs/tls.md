@@ -15,10 +15,10 @@ You cannot use the two options together.
 
 ```bash
 # Do not open extra TLS connections to the page's servers
-uv run hartography capture example.com -o out --force --no-tls-probe
+hartography capture example.com -o out --force --no-tls-probe
 
 # Wait longer for servers that are slow to answer
-uv run hartography capture example.com -o out --force --tls-timeout 10
+hartography capture example.com -o out --force --tls-timeout 10
 ```
 
 ## Connections to the page's servers

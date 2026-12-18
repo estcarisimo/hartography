@@ -1,15 +1,15 @@
 [project]
 name = "hartography"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
-readme = "README.md"
+dynamic = ["readme"]
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Esteban Carisimo" }]
 keywords = ["har", "hosting", "cdn", "dns", "tls", "measurement", "playwright"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -37,8 +37,28 @@ Issues = "https://github.com/estcarisimo/hartography/issues"
 Changelog = "https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md"
 
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme==25.1.0"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(docs/([a-z-]+)\.md(#[^)]*)?\)'
+replacement = '](https://estcarisimo.github.io/hartography/\1/\2)'
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/hartography",
+    "security",
+    "CHANGELOG.md",
+    "CITATION.cff",
+    "LICENSE",
+    "README.md",
+]
 
 [dependency-groups]
 dev = [

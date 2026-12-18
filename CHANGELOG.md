@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
+The first release, on PyPI as `hartography` and on GHCR as `0.1.0` and `latest`.
+
 ### Security
 
 - The saved HAR is sanitized: `Cookie`, `Set-Cookie`, `Authorization` and `Proxy-Authorization`
@@ -17,6 +21,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Changed
 
+- The sdist holds the package, the sandbox profiles and the project files, no longer the tests or
+  the workflows. CI fails if the wheel or the sdist holds any other file, or a file named like a
+  CAIDA dataset.
+- The missing-browser hint names the install command after `uv tool install`, after `pipx install`
+  and in a clone.
+- The status is alpha.
 - The container image no longer holds uv's download cache, 205 MB unpacked. Its compressed size went
   from 1.29 GB to 1.22 GB on `linux/amd64` and from 1.27 GB to 1.20 GB on `linux/arm64`.
 - The README is shorter. Its reference detail is in `docs/`: options, AS and organization
@@ -34,6 +44,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `uv tool install hartography --with-executables-from playwright` or `pipx install hartography`
+  installs the package from PyPI. `.github/workflows/pypi.yml` uploads it with Trusted Publishing
+  when a `v*` tag on `main` is pushed, the same tag that publishes the image.
+  The README on PyPI links to the documentation site.
 - A documentation site at https://estcarisimo.github.io/hartography/, built from `docs/` with MkDocs
   and deployed from `main`. It has `llms.txt` and `llms-full.txt` for language models, generated on
   every build. `context7.json` tells Context7 what to index and gives coding agents rules about the
