@@ -476,4 +476,4 @@ def test_a_schema_2_walk_without_the_cdn_cgi_count_is_read(tmp_path: Path) -> No
     path.write_text(json.dumps(summary))
     report = load_report(path)
     assert report.walk is not None
-    assert "cdn-cgi" not in report.walk.skipped
+    assert not [note for note in report.walk.skipped if "cdn-cgi" in note]

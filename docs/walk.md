@@ -42,8 +42,8 @@ was loaded requests something from them.
 Cloudflare adds `/cdn-cgi/` to every site it proxies, and Cloudflare serves those paths, not the
 site. Its [documentation of the endpoint](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/)
 says that crawlers mistake those paths for the site's content and advises `Disallow: /cdn-cgi/`.
-Hartography skips them even when `robots.txt` does not. The first page is loaded even if its
-path is under `/cdn-cgi/`, because you asked for it by name.
+Hartography skips them even when `robots.txt` does not. The match is literal and case-sensitive.
+The first page is loaded even if its path is under `/cdn-cgi/`, because you asked for it by name.
 
 Each page is loaded once. Two links lead to the same page when they differ only in the case of the
 scheme or the host, a default port (`:443`, `:80`) or the fragment. A different query string is a
