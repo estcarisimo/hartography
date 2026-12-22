@@ -49,7 +49,7 @@ and `report` exist.
 | `mkdocs.yml` | The documentation site; its `llmstxt` plugin writes `llms.txt` and `llms-full.txt` |
 | `mkdocs_hooks.py` | Page descriptions from `llmstxt.sections`, and the home page's JSON-LD from `CITATION.cff` |
 | `overrides/` | Theme templates: titles, Open Graph and Twitter card tags, and a repository link that calls no API |
-| `.github/scripts/check-site.sh` | Checks the built site's crawler and agent files and each page's metadata, for CI and `pages.yml` |
+| `.github/scripts/check_site.py` | Checks the built site's crawler and agent files and each page's metadata, for CI and `pages.yml` |
 | `context7.json` | Context7's index of `docs/` and the rules it gives to coding agents |
 | `.github/workflows/pages.yml` | Builds the site from `main` and deploys it to GitHub Pages |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
@@ -65,7 +65,7 @@ uv run pytest
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 uv run --locked --only-group docs mkdocs build --strict
-.github/scripts/check-site.sh site
+.github/scripts/check_site.py site
 ```
 
 ## Conventions

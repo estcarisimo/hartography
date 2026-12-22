@@ -85,7 +85,7 @@ plugins:
       sections:
         Start:
           - index.md: What Hartography does, its features, an example capture of a website, and how to cite the tool and its papers
-          - install.md: How to install Hartography with uv, pipx or Docker, download Chromium, and capture a first page
+          - install.md: How to install Hartography from PyPI with uv or pipx, or with Docker, and how to capture a first page
         Using Hartography:
           - options.md: Every command and option of the hartography command line, with defaults, examples and exit codes
           - output.md: What the sanitized HAR and the summary JSON of a capture hold, and what is removed before they are saved

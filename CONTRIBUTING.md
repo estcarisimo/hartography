@@ -30,8 +30,8 @@ uvx pip-audit==2.10.1 --strict --require-hashes --disable-pip -r /tmp/requiremen
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 uv run --locked --only-group docs mkdocs build --strict
-.github/scripts/check-site.sh site
-uv run --locked --group docs --with types-PyYAML==6.0.12.20261220 mypy --strict mkdocs_hooks.py
+.github/scripts/check_site.py site
+uv run --locked --group docs --with types-PyYAML==6.0.12.20261220 mypy --strict mkdocs_hooks.py .github/scripts/check_site.py
 uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
 ```
 
