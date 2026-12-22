@@ -30,6 +30,7 @@ uvx pip-audit==2.10.1 --strict --require-hashes --disable-pip -r /tmp/requiremen
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 uv run --locked --only-group docs mkdocs build --strict
+.github/scripts/check-site.sh site
 uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
 ```
 
@@ -45,7 +46,22 @@ uv run --locked --only-group docs mkdocs serve
 ```
 
 The `llmstxt` plugin writes `llms.txt` and `llms-full.txt` into the site on every build. A new page
-goes in `nav` and in the plugin's `sections` in `mkdocs.yml`.
+goes in `nav` and in the plugin's `sections` in `mkdocs.yml`. Its line in `sections` is also its
+description for search engines and link previews, and the build fails without one.
+
+`mkdocs_hooks.py` builds the home page's JSON-LD from `CITATION.cff`. `overrides/` holds the
+template of the metadata tags. The pages load nothing from other hosts: web fonts and the
+theme's call to GitHub's API are off, and the README's badges are left out of the home page.
+
+Crawlers read only the `robots.txt` at the root of a host, `https://estcarisimo.github.io/robots.txt`,
+which belongs to the repository `estcarisimo/estcarisimo.github.io`. `docs/robots.txt` names the
+sitemap for tools that look under the site's own path.
+
+Link previews show `docs/assets/social-card.png`. After you edit its source, render it again:
+
+```bash
+uv run playwright screenshot --viewport-size=1200,630 "file://$PWD/docs/assets/social-card.svg" docs/assets/social-card.png
+```
 
 ## Tests
 

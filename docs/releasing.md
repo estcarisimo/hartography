@@ -1,4 +1,4 @@
-# Releasing
+# Releasing to PyPI and GHCR
 
 A release is a `v<version>` tag on `main`. Pushing the tag starts two workflows:
 

@@ -1,4 +1,4 @@
-# TLS probes
+# TLS probes and certificates
 
 After the page has loaded, `hartography capture` makes its own TLS handshakes with the page's HTTPS
 servers. It connects to the address that Chromium used. The handshakes show who issued each

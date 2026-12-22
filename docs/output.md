@@ -1,4 +1,4 @@
-# Output files
+# Output files: HAR and summary JSON
 
 `hartography capture` writes two files. They are named after the host, and after the port too when
 the URL has one. With `--report`, or from `hartography report`, there are two more: the

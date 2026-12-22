@@ -47,6 +47,9 @@ and `report` exist.
 | `security/` | seccomp and AppArmor profiles that let Chromium start its sandbox |
 | `docs/` | Reference, one topic per file: options, walking internal pages, attribution, providers and control, report, DNS, TLS probes, output files, sandbox, container image, releasing. Its other pages include root files for the site |
 | `mkdocs.yml` | The documentation site; its `llmstxt` plugin writes `llms.txt` and `llms-full.txt` |
+| `mkdocs_hooks.py` | Page descriptions from `llmstxt.sections`, and the home page's JSON-LD from `CITATION.cff` |
+| `overrides/` | Theme templates: titles, Open Graph and Twitter card tags, and a repository link that calls no API |
+| `.github/scripts/check-site.sh` | Checks the built site's crawler and agent files and each page's metadata, for CI and `pages.yml` |
 | `context7.json` | Context7's index of `docs/` and the rules it gives to coding agents |
 | `.github/workflows/pages.yml` | Builds the site from `main` and deploys it to GitHub Pages |
 | `.github/` | CI, Dependabot, review brief, issue forms, ruleset JSON |
@@ -62,6 +65,7 @@ uv run pytest
 docker build -t hartography .
 docker run --rm --ipc=host --security-opt seccomp=security/seccomp-chromium.json hartography doctor
 uv run --locked --only-group docs mkdocs build --strict
+.github/scripts/check-site.sh site
 ```
 
 ## Conventions
@@ -113,6 +117,7 @@ uv run --locked --only-group docs mkdocs build --strict
   clone runs the profile of the same commit. Change the profile in `security/` only.
 - `CHANGELOG.md`: a bullet under `[Unreleased]` for every user-visible change.
 - A rule in `context7.json` states a fact of `main`. Change it with the code or doc it describes.
+- The documentation site loads nothing from other hosts: no web fonts, badges, scripts or trackers.
 - The README stays short: what a newcomer needs up to a first capture. Reference detail goes in
   `docs/`, one topic per file, linked from the README.
 - Every documented command is run before it is written down; example output is a real capture.

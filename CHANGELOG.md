@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- The documentation site has a description, Open Graph and Twitter card tags on every page, JSON-LD
+  about the software and its papers on the home page, a `robots.txt`, and a link to `llms.txt` in
+  the footer.
+
+### Changed
+
+- Pages of the documentation site have titles that name what they cover, such as "Chromium sandbox,
+  seccomp and AppArmor". Their addresses are the same.
+- The documentation site no longer loads fonts from Google, badge images or data from GitHub's API.
+
 ## [0.1.0] - 2026-12-18
 
 The first release, on PyPI as `hartography` and on GHCR as `0.1.0` and `latest`.

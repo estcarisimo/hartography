@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://estcarisimo.github.io/hartography/sitemap.xml

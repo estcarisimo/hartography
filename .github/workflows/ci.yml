@@ -60,8 +60,7 @@ jobs:
       - name: Build the site, with every warning an error
         run: |
           uv run --locked --only-group docs mkdocs build --strict
-          test -s site/llms.txt
-          test -s site/llms-full.txt
+          .github/scripts/check-site.sh site
       - name: context7.json follows Context7's schema
         run: uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
 

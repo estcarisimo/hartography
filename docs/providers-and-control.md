@@ -1,4 +1,4 @@
-# Providers and control
+# CDN, cloud provider and network control
 
 `hartography capture` answers two more questions about each request: which CDN or cloud served it,
 and who controls the network behind it. Both answers rest on the
