@@ -26,7 +26,21 @@ while read -r page; do
     'property="og:url"' 'property="og:image"' 'name="twitter:card"'; do
     grep -qE "<meta $tag content=\"[^\"]+\">" "$site/$page" || fail "$page lacks $tag"
   done
+  grep -qF "<link rel=\"describedby\" type=\"text/markdown\" href=\"${url}llms.txt\">" "$site/$page" ||
+    fail "$page does not link llms.txt"
 done <<<"$pages"
+
+echo "The pages load nothing from other hosts"
+remote=$(grep -rnoE --include='*.html' \
+  -e '<(script|img|iframe|source|video|audio|embed|object)[^>]* (src|srcset|data)="?(https?:)?//[^" >]*' \
+  -e '<link[^>]* rel="?(stylesheet|preconnect|dns-prefetch|preload|modulepreload|icon)[^>]* href="?(https?:)?//[^" >]*' \
+  -e 'data-md-component="?source"?[ >]' "$site" || true)
+remote+=$(grep -rnoE --include='*.css' --include='*.html' \
+  -e "(url\(|@import )[\"']?(https?:)?//[^\"') ]*" "$site" || true)
+if [ -n "$remote" ]; then
+  echo "$remote"
+  fail "a page loads something from another host"
+fi
 
 echo "The home page describes the software as JSON-LD"
 python3 - "$site/index.html" <<'PY'

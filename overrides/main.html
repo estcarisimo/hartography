@@ -3,7 +3,7 @@
 {% if page and page.is_homepage %}
   {% set share_title = config.site_name ~ ": find where a website is hosted" %}
 {% elif page %}
-  {% set share_title = page.title | striptags ~ " - " ~ config.site_name %}
+  {% set share_title = page.title | striptags | e ~ " - " ~ config.site_name %}
 {% else %}
   {% set share_title = "Page not found - " ~ config.site_name %}
 {% endif %}

@@ -61,6 +61,8 @@ jobs:
         run: |
           uv run --locked --only-group docs mkdocs build --strict
           .github/scripts/check-site.sh site
+      - name: mypy on the site's hooks
+        run: uv run --locked --group docs --with types-PyYAML==6.0.12.20261220 mypy --strict mkdocs_hooks.py
       - name: context7.json follows Context7's schema
         run: uvx --from check-jsonschema==0.40.0 check-jsonschema --schemafile https://context7.com/schema/context7.json context7.json
 

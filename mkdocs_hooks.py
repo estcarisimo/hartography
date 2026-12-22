@@ -1,5 +1,6 @@
 """MkDocs hooks that fill in the metadata of the documentation site."""
 
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +70,7 @@ def on_config(config: MkDocsConfig) -> MkDocsConfig:
 
 def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Files) -> None:
     """
-    Give a page the description that ``llms.txt`` has for it.
+    Give a page the description that ``llms.txt`` has for it, escaped for HTML.
 
     Parameters
     ----------
@@ -98,4 +99,4 @@ def on_page_markdown(markdown: str, page: Page, config: MkDocsConfig, files: Fil
     source = page.file.src_uri
     if not descriptions.get(source):
         raise PluginError(f"{source} has no description under llmstxt.sections in mkdocs.yml")
-    page.meta["description"] = descriptions[source]
+    page.meta["description"] = escape(descriptions[source])
