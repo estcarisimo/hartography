@@ -160,8 +160,8 @@ class Page:
 class PagesHandler(QuietHandler):
     """Answers each path with its page, and any other path with a 404.
 
-    ``{port}`` in a body or a location becomes the server's port, so a page can link to the same
-    server under another host name. Every requested path is appended to ``log``.
+    ``{port}`` in a body, a location or a header becomes the server's port, so a page can link to
+    the same server under another host name. Every requested path is appended to ``log``.
     """
 
     def __init__(self, *args: Any, pages: Mapping[str, Page], log: list[str]) -> None:
@@ -180,7 +180,7 @@ class PagesHandler(QuietHandler):
         if page.location is not None:
             self.send_header("Location", page.location.replace("{port}", port))
         for name, value in page.headers.items():
-            self.send_header(name, value)
+            self.send_header(name, value.replace("{port}", port))
         if page.status != HTTPStatus.NO_CONTENT:
             self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -222,6 +222,28 @@ WALK_SITE = {
     "/style.css": Page(200, "p { color: teal; }"),
 }
 """A site with internal, external, looping, broken and disallowed links, and a query string."""
+
+URL_USER = "url-user"
+URL_PASSWORD = "url-password-secret"
+URL_SITE_HOST = f"{URL_USER}:{URL_PASSWORD}@127.0.0.1:{{port}}"
+URL_SITE = {
+    "/": Page(302, location=f"http://{URL_SITE_HOST}/landing?token=kept"),
+    "/landing?token=kept": Page(
+        200,
+        "<title>loading</title><script>document.title = `at ${document.URL}`;</script>"
+        f'<img src="http://{URL_SITE_HOST}/image?size=1"><a href="http://{URL_SITE_HOST}/next">'
+        "next</a>",
+        headers={
+            "Content-Location": f"http://{URL_SITE_HOST}/landing",
+            "Link": f"<http://{URL_SITE_HOST}/style.css>; rel=preload; as=style",
+        },
+    ),
+    "/next": Page(302, location=f"//{URL_SITE_HOST}/end"),
+    "/end": Page(200, "end"),
+    "/image?size=1": Page(200),
+    "/style.css": Page(200, "p { color: teal; }"),
+}
+"""A site whose redirects, links, images, headers and title have a user name and a password."""
 
 
 def serve_directory(root: Path) -> AbstractContextManager[str]:
