@@ -35,11 +35,18 @@ class RoutingDataError(RuntimeError):
 
 
 class DownloadError(RoutingDataError):
-    """Raised when CAIDA cannot be reached or does not send the expected file."""
+    """Raised when a dataset's server cannot be reached or does not send the expected file."""
+
+
+class OrgSource(StrEnum):
+    """The dataset that says which organization runs an AS."""
+
+    AS2ORG = "as2org"
+    BORGES = "borges"
 
 
 class UpdateCheck(StrEnum):
-    """Whether the cached data was compared with what CAIDA publishes."""
+    """Whether the cached data was compared with what its publisher offers."""
 
     OK = "ok"
     FAILED = "failed"
@@ -48,49 +55,56 @@ class UpdateCheck(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Organization:
-    """An organization of the AS2Org dataset.
+    """An organization of the dataset that maps ASes to organizations.
 
     Attributes
     ----------
     org_id : str
-        Identifier within one AS2Org release. Identifiers made by CAIDA's scripts, which start
-        with ``@``, can change from one release to the next.
+        Identifier within one release of the dataset. Identifiers made by CAIDA's scripts, which
+        start with ``@``, can change from one release to the next.
     name : str
         Organization name.
     registration_country : str or None
         Two-letter code of the country the organization is registered in, which says nothing
-        about where its servers are. ``None`` when the release has none.
+        about where its servers are. ``None`` when the dataset has none, as in all of Borges.
+    other_names : tuple of str
+        Names of the other registered organizations that Borges merged into this one; empty in
+        AS2Org.
     """
 
     org_id: str
     name: str
     registration_country: str | None
+    other_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class AsOrganizations:
-    """One AS2Org release, loaded in memory.
+    """One release of a dataset that maps ASes to organizations, loaded in memory.
 
     Attributes
     ----------
     release : date
-        Date of the release, from its file name.
+        Date of the AS2Org release, or day of the Borges run.
     file : str
         File name of the release.
     location : str
         URL the file comes from.
     sha256 : str
-        SHA-256 digest of the compressed file.
+        SHA-256 digest of the file, as downloaded.
     organizations : Mapping of int to Organization
         Organization of each AS number. AS numbers whose organization has no name in the
         release are left out, so they read as unknown.
     as_names : Mapping of int to str
-        Name of each AS number that has one; LACNIC does not publish them.
-    incomplete_registries : tuple of str
-        Registries for which at least half of the AS numbers have no named organization.
+        Name of each AS number that has one. LACNIC does not publish them, and Borges has none.
+    incomplete_registries : tuple of str or None
+        Registries for which at least half of the AS numbers have no named organization, or
+        ``None`` when the dataset does not say the registry of an AS number, as in Borges.
     update_check : UpdateCheck
-        Whether a newer release was looked for: ``FAILED`` when CAIDA could not be reached and
-        the newest cached release is used instead, ``SKIPPED`` when offline.
+        Whether a newer release was looked for: ``FAILED`` when the publisher could not be
+        reached and the newest cached release is used instead, ``SKIPPED`` when offline.
+    source : OrgSource
+        The dataset.
     """
 
     release: date
@@ -99,8 +113,9 @@ class AsOrganizations:
     sha256: str
     organizations: Mapping[int, Organization]
     as_names: Mapping[int, str]
-    incomplete_registries: tuple[str, ...]
+    incomplete_registries: tuple[str, ...] | None
     update_check: UpdateCheck = UpdateCheck.OK
+    source: OrgSource = OrgSource.AS2ORG
 
 
 def load_as_organizations(
@@ -198,12 +213,12 @@ def _load_published(cache_dir: Path, day: date | None) -> AsOrganizations:
         except RoutingDataError as error:
             logger.warning("downloading the AS2Org release of %s again: %s", release, error)
     url = f"{AS2ORG_URL}{path.name}"
-    data = _download(url)
+    data = download(url)
     try:
         parsed = parse_release(data, release, source=url)
     except RoutingDataError as error:
         raise DownloadError(str(error)) from error
-    _store(data, path)
+    store(data, path)
     return parsed
 
 
@@ -338,8 +353,8 @@ def parse_release(data: bytes, release: date, *, source: str) -> AsOrganizations
     incomplete = _incomplete_registries(members, organizations)
     if incomplete:
         logger.warning(
-            "AS2Org release %s has no organization for most AS numbers of %s; they will read as "
-            "unknown. Another release can be chosen with --routing-date.",
+            "AS2Org release %s has no organization for most AS numbers of %s; what it says of them "
+            "will read as unknown. Another release can be chosen with --routing-date.",
             release,
             ", ".join(incomplete),
         )
@@ -423,11 +438,11 @@ def _releases(index: Path, day: date | None) -> list[date]:
             or (day is not None and any(release >= day for release in releases))
         ):
             return releases
-    data = _download(AS2ORG_URL)
+    data = download(AS2ORG_URL)
     releases = _parse_index(data)
     if not releases:
         raise DownloadError(f"no AS2Org release is listed in {AS2ORG_URL}")
-    _store(data, index)
+    store(data, index)
     return releases
 
 
@@ -450,7 +465,7 @@ def _parse_index(data: bytes) -> list[date]:
     ]
 
 
-def _download(url: str) -> bytes:
+def download(url: str) -> bytes:
     """Return the body of ``url``.
 
     Parameters
@@ -477,7 +492,7 @@ def _download(url: str) -> bytes:
     return body
 
 
-def _store(data: bytes, path: Path) -> None:
+def store(data: bytes, path: Path) -> None:
     """Write a file into the cache in one step, so that it is never seen half written.
 
     Parameters

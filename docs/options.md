@@ -28,7 +28,8 @@ These commands run `hartography` as PyPI installs it. In a clone, put `uv run` i
 | `--pause` | 5 | Seconds to wait before each page after the first, at least 1 |
 | `--force` | off | Overwrite an earlier capture of the same host |
 | `--no-routing` | off | Do not look up [AS numbers and organizations](attribution.md), nor [providers and control](providers-and-control.md) |
-| `--routing-date` | newest | Use CAIDA's newest snapshots on or before this day (`YYYY-MM-DD`) |
+| `--org-source` | `as2org` | Dataset that maps ASes to organizations: `as2org` or [`borges`](attribution.md#borges-instead-of-as2org) |
+| `--routing-date` | newest | Use the newest routing data on or before this day (`YYYY-MM-DD`) |
 | `--routing-offline` | off | Use only routing data that is already cached |
 | `--cache-dir` | `~/.cache/hartography` | Where the routing data is kept; also `HARTOGRAPHY_CACHE_DIR` |
 | `--site-country` | from the page's domain | [Country that the site serves](providers-and-control.md#the-country-of-the-site), as a two-letter ISO code |
@@ -41,7 +42,7 @@ These commands run `hartography` as PyPI installs it. In a clone, put `uv run` i
 
 These options cannot be combined:
 
-- `--no-routing` with `--routing-date`, `--routing-offline` or `--site-country`
+- `--no-routing` with `--org-source`, `--routing-date`, `--routing-offline` or `--site-country`
 - `--no-dns` with `--dns-resolver` or `--dns-timeout`
 - `--no-tls-probe` with `--tls-timeout`
 - `--max-pages` or `--pause` without `--depth 1` or more
@@ -87,11 +88,14 @@ hartography capture https://www.example.com/ -o out --force --settle 5 --timeout
 # Overwrite an earlier capture of the same host
 hartography capture example.com -o out --force
 
-# Do not look up AS numbers and organizations; nothing is downloaded from CAIDA
+# Do not look up AS numbers and organizations; no routing data is downloaded
 hartography capture example.com -o out --force --no-routing
 
-# Use CAIDA's newest snapshots on or before a day
+# Use the newest routing data on or before a day
 hartography capture example.com -o out --force --routing-date 2026-11-30
+
+# Share traffic out by the organizations of Borges, which merges sibling ASes
+hartography capture example.com -o out --force --org-source borges
 
 # Use only routing data that an earlier run downloaded
 hartography capture example.com -o out --force --routing-offline

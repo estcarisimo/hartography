@@ -54,7 +54,7 @@ start Chromium with `doctor`, capture `example.com`, write its report without a 
 up organizations with CAIDA's data when CAIDA can be reached.
 
 The offline checks are in [`.github/scripts/check-image.sh`](https://github.com/estcarisimo/hartography/blob/main/.github/scripts/check-image.sh).
-They include that no file in the image has the name of a CAIDA dataset and that `/cache` is
+They include that no file in the image has the name of a CAIDA or Borges dataset and that `/cache` is
 empty. CAIDA's terms do not allow redistribution of its data, so the image downloads it at run
 time into the `/cache` volume.
 

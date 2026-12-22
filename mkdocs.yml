@@ -92,7 +92,7 @@ plugins:
           - report.md: What the one-page HTML and PDF report of a capture shows, what it leaves out, and what to check before sharing it
           - walk.md: How capture --depth follows internal links, honors robots.txt, paces its requests and stops, and how the numbers add up
         How it decides:
-          - attribution.md: How each request is matched to an AS number and an organization with CAIDA data, and when the answer is unknown
+          - attribution.md: How each request is matched to an AS number and an organization with CAIDA data or Borges, and when the answer is unknown
           - providers-and-control.md: How Hartography decides which CDN or cloud served a request, and whether a state, global or local network is behind it
           - dns.md: Which DNS resolvers Hartography asks, how to read its DNS table, and what each lookup outcome means
           - tls.md: How Hartography checks each HTTPS server's certificate and TLS versions with its own handshakes, and which trust store it uses

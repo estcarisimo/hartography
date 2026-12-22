@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from hartography import __version__
-from hartography.as2org import UpdateCheck
+from hartography.as2org import Organization, OrgSource, UpdateCheck
 from hartography.capture import CaptureResult
 from hartography.control import Control, ControlReport, ControlVerdict, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, DnsReport, HostDns, dns_record, sources_record
@@ -33,7 +33,9 @@ from hartography.walk import (
     display_url,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+MAX_OTHER_NAMES = 8
 
 UNATTRIBUTED = {
     Attribution.NO_PREFIX: "unknown (no covering prefix)",
@@ -428,7 +430,8 @@ def format_shares(shares: list[OrganizationShare]) -> str:
     str
         Columns ORGANIZATION, REGISTERED IN, AS, REQUESTS, REQ %, BYTES and BYTES %, separated
         by two spaces. REGISTERED IN is the country of registration, not where the servers are.
-        Organizations that share a name but not an AS2Org identifier show the identifier too.
+        Organizations that share a name but not an identifier show the identifier too. Below the
+        table, one line per organization that Borges made by merging others names those others.
     """
     identifiers: dict[str, set[str]] = {}
     for share in shares:
@@ -464,7 +467,33 @@ def format_shares(shares: list[OrganizationShare]) -> str:
         )
         for share in shares
     ]
-    return _align(header, rows, numeric=set(header[3:]))
+    table = _align(header, rows, numeric=set(header[3:]))
+    merged = dict.fromkeys(
+        organization
+        for share in shares
+        for organization in share.organizations
+        if organization.other_names
+    )
+    lines = "\n".join(_merge_line(organization) for organization in merged)
+    return f"{table}\n\n{lines}" if lines else table
+
+
+def _merge_line(organization: Organization) -> str:
+    """Name the organizations that Borges merged into one.
+
+    Parameters
+    ----------
+    organization : Organization
+        An organization with ``other_names``.
+
+    Returns
+    -------
+    str
+        The first names and how many more there are.
+    """
+    names = organization.other_names
+    more = f" and {len(names) - MAX_OTHER_NAMES} more" if len(names) > MAX_OTHER_NAMES else ""
+    return f"Borges merges into {organization.name}: {'; '.join(names[:MAX_OTHER_NAMES])}{more}"
 
 
 def format_providers(providers: ProviderReport) -> str:
@@ -571,16 +600,21 @@ def format_sources(routing: RoutingReport) -> str:
     Returns
     -------
     str
-        The dates of the prefix-to-AS snapshots and of the AS2Org release, and a note when
-        CAIDA could not be asked for newer ones.
+        The dates of the prefix-to-AS snapshots, of the AS2Org release and, when it names the
+        organizations, of the Borges run, and a note when newer ones could not be looked for.
     """
     prefixes = ", ".join(
         f"{snapshot['family']} {snapshot['date']}" for snapshot in routing.sources["prefix_to_as"]
     )
-    release = routing.sources["as_to_organization"]["date"]
+    release = f"CAIDA AS2Org {routing.sources['as_registration']['date']}"
+    chosen = routing.sources["as_to_organization"]
+    if chosen["source"] == OrgSource.BORGES:
+        release = (
+            f"organizations from Borges {chosen['date']}, AS names and countries from {release}"
+        )
     failed = UpdateCheck.FAILED in routing.sources["update_check"].values()
-    note = " (cached; could not check CAIDA for newer data)" if failed else ""
-    return f"CAIDA prefix-to-AS {prefixes}; CAIDA AS2Org {release}{note}"
+    note = " (cached; could not check for newer data)" if failed else ""
+    return f"CAIDA prefix-to-AS {prefixes}; {release}{note}"
 
 
 def format_dns(dns: DnsReport) -> str:

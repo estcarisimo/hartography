@@ -35,7 +35,8 @@ Its [`llms.txt`](https://estcarisimo.github.io/hartography/llms.txt) is the inde
 - 🧾 **Per-Host Summary**: requests, bytes, server IPs, TLS protocol and certificate issuer, on the
   terminal and as JSON.
 - 🏢 **Organizations**: the AS and organization behind every server IP, and the share of requests and
-  bytes each one served, from CAIDA's data.
+  bytes each one served, from CAIDA's data or, if you choose it, from
+  [Borges](docs/attribution.md#borges-instead-of-as2org).
 - 🛰️ **Providers and Control**: which CDN or cloud served each request, on what evidence, and whether a
   state, global or local network is behind it.
 - 🧭 **DNS from Several Resolvers**: the CNAME chain, addresses, TTLs and nameservers of every host,
@@ -119,7 +120,7 @@ add `--force`.
 | --- | --- |
 | [Commands, options and exit codes](docs/options.md) | Every option with its default, examples and exit codes |
 | [Walking internal pages and robots.txt](docs/walk.md) | `--depth`: which links are followed, `robots.txt`, the pace and how the numbers add up |
-| [AS numbers and organizations](docs/attribution.md) | How requests are attributed, and the CAIDA snapshots |
+| [AS numbers and organizations](docs/attribution.md) | How requests are attributed, AS2Org or Borges, and the snapshots |
 | [CDN, cloud provider and network control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
 | [DNS lookups and resolvers](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |
 | [TLS probes and certificates](docs/tls.md) | The extra handshakes, the `PROBE` column and the trust store |
@@ -329,3 +330,7 @@ The data itself is not part of this repository or of the container image:
 - The CAIDA AS Organizations Dataset, `<date range used>`,
   https://www.caida.org/catalog/datasets/as-organizations,
   doi:10.21986/CAIDA.DATA.AS-TO-ORG-MAPPING
+
+With `--org-source borges`, organizations come from the
+[Borges run archive](https://huggingface.co/datasets/estcarisimo/borges), which asks you to cite
+[its IMC 2025 paper](https://doi.org/10.1145/3730567.3732918).

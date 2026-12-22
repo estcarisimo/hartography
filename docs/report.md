@@ -18,8 +18,8 @@ the summary, or in `--output-dir`. Everything in the report comes from the
 ## What it shows
 
 1. **The main answer**: the organization that served the most bytes, and its share. An AS without an
-   organization in AS2Org is named by its number. If more bytes are unattributed than any of them
-   served, the sentence says that first.
+   organization is named by its number. If more bytes are unattributed than any of them served, the
+   sentence says that first.
    After a [walk](walk.md), the answer is about the bytes of every page, and `Pages` comes first
    among the numbers. A note below them says which origin was walked, how deep, how each page
    ended, why the walk stopped, what `robots.txt` allowed and what was left out. The summary lists
@@ -30,6 +30,8 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    organizations with the most bytes. Organizations that originate the same prefix share one row,
    which counts as one. So does an AS without an organization. A summary of schema 1 or 2 adds up those
    ASes, so if it has several, the report keeps them under what is unknown and lists their numbers.
+   With [Borges](attribution.md#borges-instead-of-as2org), the first names that it merged into each
+   organization follow its ASes, and the **Limits** section says that it can join unrelated companies.
 3. **Hosts by protocol**: how many hosts use each one. `QUIC (HTTP/3)` is explained under
    [the `TLS` column](output.md#the-tls-column).
 4. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another

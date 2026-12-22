@@ -14,7 +14,7 @@ from sites import LocalServer, Page, serve, serve_pages
 from typer.testing import CliRunner
 
 from hartography import __version__
-from hartography.as2org import RoutingDataError
+from hartography.as2org import OrgSource, RoutingDataError
 from hartography.browser import BrowserInfo, BrowserUnavailableError
 from hartography.capture import CaptureError, CaptureResult
 from hartography.cli import app
@@ -406,6 +406,46 @@ def test_capture_reports_organizations(monkeypatch: pytest.MonkeyPatch, tmp_path
 
 
 @pytest.mark.behaviour
+def test_capture_shares_traffic_by_the_chosen_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    har = {
+        "log": {
+            "entries": [
+                {
+                    "request": {"url": f"https://{host}.example.test/"},
+                    "response": {"status": 200, "_transferSize": size},
+                    "serverIPAddress": address,
+                }
+                for host, address, size in (("www", "192.0.2.1", 600), ("api", "192.0.2.200", 400))
+            ]
+        }
+    }
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(har))
+    path = tmp_path / "www.example.test.summary.json"
+    base = ["capture", "www.example.test", "-o", str(tmp_path), "--force"]
+    found = {}
+    for source in ("as2org", "borges"):
+        result = runner.invoke(app, [*base, "--org-source", source])
+        assert result.exit_code == 0, result.output
+        summary = json.loads(path.read_text())
+        assert summary["routing"]["as_to_organization"]["source"] == source
+        assert summary["routing"]["as_registration"]["source"] == "as2org"
+        found[source] = (
+            [
+                ([item["name"] for item in row["organizations"]], row["transfer_bytes"])
+                for row in summary["organizations"]
+            ],
+            summary["control"],
+        )
+    assert found["as2org"][0] == [(["Example CDN, Inc."], 600), (["Example Hosting S.A."], 400)]
+    assert found["borges"][0] == [(["Example CDN, Inc."], 1000)]
+    assert found["as2org"][1] == found["borges"][1]
+    assert "Borges merges into Example CDN, Inc.: Example Hosting S.A." in result.stdout
+    assert "organizations from Borges 2026-12-18" in result.stdout
+
+
+@pytest.mark.behaviour
 def test_capture_without_routing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def fail(*_: object, **__: object) -> None:
         raise AssertionError("routing data was loaded")
@@ -457,7 +497,7 @@ def test_capture_reports_providers_and_control(
     assert re.search(r"^CONTROL ", result.stdout, re.MULTILINE)
     assert line in result.stdout
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
-    assert summary["schema"] == 3
+    assert summary["schema"] == 4
     assert summary["walk"] is None
     assert summary["rules"]["file"] == "networks.toml"
     assert summary["site_country"] == site
@@ -521,22 +561,35 @@ def test_capture_passes_the_routing_options_through(
             "--routing-date",
             "2026-11-30",
             "--routing-offline",
+            "--org-source",
+            "borges",
         ],
     )
     monkeypatch.delenv("HARTOGRAPHY_CACHE_DIR")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
     runner.invoke(app, base)
     assert calls == [
-        (tmp_path / "from-env", {"day": None, "offline": False}),
-        (tmp_path / "given", {"day": date(2026, 11, 30), "offline": True}),
-        (tmp_path / "xdg" / "hartography", {"day": None, "offline": False}),
+        (tmp_path / "from-env", {"day": None, "offline": False, "org_source": OrgSource.AS2ORG}),
+        (
+            tmp_path / "given",
+            {"day": date(2026, 11, 30), "offline": True, "org_source": OrgSource.BORGES},
+        ),
+        (
+            tmp_path / "xdg" / "hartography",
+            {"day": None, "offline": False, "org_source": OrgSource.AS2ORG},
+        ),
     ]
 
 
 @pytest.mark.behaviour
 @pytest.mark.parametrize(
     "extra",
-    [["--routing-date", "2026-11-30"], ["--routing-offline"], ["--site-country", "AR"]],
+    [
+        ["--routing-date", "2026-11-30"],
+        ["--routing-offline"],
+        ["--site-country", "AR"],
+        ["--org-source", "as2org"],
+    ],
 )
 def test_capture_rejects_routing_options_with_no_routing(tmp_path: Path, extra: list[str]) -> None:
     result = runner.invoke(
@@ -915,7 +968,7 @@ def test_capture_walks_the_site_end_to_end(tmp_path: Path) -> None:
     assert [line.split()[1] for line in lines[9:12]] == ["200", "200", "404"]
     (summary_path,) = tmp_path.glob("*.summary.json")
     summary = json.loads(summary_path.read_text())
-    assert summary["schema"] == 3
+    assert summary["schema"] == 4
     assert [page["status"] for page in summary["walk"]["pages"]] == [200, 200, 404]
     assert summary["hosts"][0]["requests"] == sum(
         page["requests"] for page in summary["walk"]["pages"]

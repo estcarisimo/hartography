@@ -17,6 +17,7 @@ from report_data import (
     synthetic_walk,
 )
 
+from hartography.render import render_html
 from hartography.report import (
     MAX_HOSTS,
     MAX_ROWS,
@@ -315,10 +316,55 @@ def test_stale_data_and_incomplete_registries_are_reported(tmp_path: Path) -> No
     summary = make_summary(tmp_path)
     assert not build_report(summary, SOURCE).stale_check
     summary["routing"]["update_check"]["prefix_to_as"] = "failed"
-    summary["routing"]["as_to_organization"]["incomplete_registries"] = ["LACNIC"]
+    summary["routing"]["as_registration"]["incomplete_registries"] = ["LACNIC"]
     report = build_report(summary, SOURCE)
     assert report.stale_check
     assert report.incomplete_registries == ("LACNIC",)
+
+
+@pytest.mark.behaviour
+def test_the_report_says_that_borges_names_the_organizations(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path)
+    plain = render_html(build_report(summary, SOURCE))
+    assert "Borges" not in plain
+    summary["routing"]["as_to_organization"] |= {"source": "borges", "date": "2026-12-18"}
+    (organization,) = summary["organizations"][0]["organizations"]
+    organization["registration_country"] = None
+    organization["other_names"] = ["Example <One>", "Two", "Three", "Four"]
+    report = build_report(summary, SOURCE)
+    assert report.snapshots is not None
+    assert report.snapshots[1:3] == (
+        "organizations from Borges 2026-12-18",
+        "AS names and countries from CAIDA AS2Org 2026-12-01",
+    )
+    assert report.organizations is not None
+    assert report.organizations[0].detail == (
+        "AS64496, ?; merges Example <One>; Two; Three +1 more"
+    )
+    html = render_html(report)
+    assert "merges Example &lt;One&gt;; Two; Three +1 more" in html
+    assert "Organizations come from Borges" in html
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("schema", [1, 2, 3])
+def test_older_summaries_name_organizations_with_as2org(tmp_path: Path, schema: int) -> None:
+    summary = make_summary(tmp_path)
+    expected = build_report(summary, SOURCE)
+    summary["schema"] = schema
+    del summary["routing"]["as_registration"]
+    for key in ("source", "incomplete_registries"):
+        del summary["routing"]["as_to_organization"][key]
+    summary["routing"]["as_to_organization"]["incomplete_registries"] = ["LACNIC"]
+    for row in summary["organizations"]:
+        for organization in row["organizations"]:
+            del organization["other_names"]
+    if schema == 1:
+        del summary["walk"]
+    report = build_report(summary, SOURCE)
+    assert report.incomplete_registries == ("LACNIC",)
+    assert not report.borges
+    assert (report.snapshots, report.organizations) == (expected.snapshots, expected.organizations)
 
 
 @pytest.mark.behaviour
@@ -328,7 +374,7 @@ def test_stale_data_and_incomplete_registries_are_reported(tmp_path: Path) -> No
         ("not json", "is not a JSON file"),
         ("[]", "is not a Hartography summary"),
         ("{}", "is not a Hartography summary"),
-        ('{"schema": 4}', "has schema 4, and hartography"),
+        ('{"schema": 5}', "has schema 5, and hartography"),
         ('{"schema": "1"}', "has schema '1'"),
         ('{"schema": 1}', "is not a complete summary (KeyError"),
         ('{"schema": 1, "url": "http://[", "final_url": ""}', "is not a complete summary (Value"),

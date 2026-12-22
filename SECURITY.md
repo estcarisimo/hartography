@@ -47,7 +47,9 @@ before public disclosure.
   fetched; addresses and hosts from the capture are looked up locally and never sent. The files
   are kept in the cache directory (`~/.cache/hartography`, `--cache-dir` or
   `HARTOGRAPHY_CACHE_DIR`). CAIDA publishes no current checksums, so their integrity rests on TLS;
-  the summary records the SHA-256 of the AS2Org file. In the container image `/cache` is writable
+  the summary records the SHA-256 of the AS2Org file. With `--org-source borges` it also downloads
+  the Borges run archive from `huggingface.co`, which sees the same things, and checks its files
+  against the digests that Hugging Face lists. In the container image `/cache` is writable
   by any user, with the sticky bit set.
 - Unless `--no-dns` is given, `hartography capture` looks up every host name the page requested,
   after the page has loaded, through the system's resolver, Cloudflare (`1.1.1.1`), Google
