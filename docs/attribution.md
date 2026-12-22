@@ -70,8 +70,9 @@ hartography capture example.com -o out --org-source borges
 **Borges can merge unrelated companies.** Hartography downloads the
 [archive of its runs](https://huggingface.co/datasets/estcarisimo/borges). The authors publish that
 archive as an example of what the tool produces. They do not correct it by hand or keep it current.
-In the run of December 2026, Google's AS15169 and Meta's AS32934 belong to one organization, named
-`WhatsApp`. AS2Org is therefore the default.
+Hartography does not run Borges or correct its output, so the organizations are only as good and as
+recent as the published run. In the run of December 2026, Google's AS15169 and Meta's AS32934 belong
+to one organization, named `WhatsApp`. AS2Org is therefore the default.
 
 What changes with Borges:
 
