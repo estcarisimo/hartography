@@ -816,7 +816,8 @@ def _origin_label(origin: AddressOrigin) -> str:
         [system.asn for system in origin.ases],
     )
     named = origin.origins is not None and not origin.asns_without_organization
-    return f"AS{origin.origins} {label}" if named else label
+    ases = " / ".join(f"AS{system.asn}" for system in origin.ases)
+    return f"{ases} {label}" if named else label
 
 
 def unnamed_label(asns: Iterable[int]) -> str:

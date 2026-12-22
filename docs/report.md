@@ -61,7 +61,8 @@ out and names the summary file that has them:
 | --- | --- |
 | Organizations, providers | 5, then one row that adds up the others, then the unknown part |
 | Hosts | 10: the page's own host, then the ones with the most bytes |
-| Conflicts, DNS zones, CNAMEs, hosts without a server address, certificate problems | 5 each |
+| Conflicts, DNS zones, CNAMEs, certificate problems | 5 each |
+| Hosts without a server address | 3 |
 
 Long names are cut in the middle with `…`. An ordinary capture fits on one A4 page, and so does one
 after a walk. One that fills most of the lists, or has very long names, takes two.

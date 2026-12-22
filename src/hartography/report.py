@@ -35,6 +35,7 @@ SCHEMAS = (1, WALK_SCHEMA, SCHEMA_VERSION)
 MAX_SHARES = 5
 MAX_HOSTS = 10
 MAX_ROWS = 5
+MAX_LOOKUPS = 3
 MAX_REASONS = 3
 LEADERS = 3
 
@@ -660,7 +661,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
                     for host in hosts
                     if host["lookup_addresses"] and not host["server_ips"]
                 ),
-                MAX_ROWS,
+                MAX_LOOKUPS,
             )
             if routing and summary["schema"] >= LOOKUPS_SCHEMA
             else None
@@ -1445,7 +1446,8 @@ def _networks(addresses: Iterable[dict[str, Any]]) -> str:
             names.append("unknown")
         else:
             organizations = " / ".join(item["name"] for item in address["organizations"])
-            names.append(f"AS{address['origins']} {organizations}")
+            ases = " / ".join(f"AS{system['asn']}" for system in address["ases"])
+            names.append(f"{ases} {organizations}")
     return _first(list(dict.fromkeys(names)))
 
 

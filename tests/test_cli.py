@@ -951,7 +951,7 @@ def test_a_host_that_never_answered_shows_the_ases_of_its_lookups(
     assert [unnamed, "-", "AS64501", "1", "100.0", "1200", "100.0"] in rows
     header = rows.index(["HOST", "AS BY DNS", "AS BY TLS PROBE"])
     assert "count in no share" in rows[header - 1][0]
-    both = "AS64496_64500 Example CDN, Inc. / Example Hosting S.A."
+    both = "AS64496 / AS64500 Example CDN, Inc. / Example Hosting S.A."
     assert rows[header + 1][:2] == ["cdn.example.test", both]
     assert rows[header + 2] == [""]
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
