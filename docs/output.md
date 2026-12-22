@@ -59,8 +59,9 @@ kept. Hartography adds the server IP and the TLS details of a response that did 
   or both. They are [in no share](attribution.md#where-the-address-comes-from).
 - **The top-level `tls_probes`** has the trust store, the timeout and how the probes ended.
 
-Fields the browser did not report are `null`. So are the routing, provider and control fields with
-`--no-routing`, as is `lookup_addresses`, the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
+Fields the browser did not report are `null`. With `--no-routing`, so are the routing, provider and
+control fields and `lookup_addresses`. The DNS fields are `null` with `--no-dns`, and the `tls_probes`
+fields with `--no-tls-probe`.
 
 ## The `TLS` column
 

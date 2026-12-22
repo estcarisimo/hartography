@@ -20,13 +20,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   organization)`, in its own row. The report put it under `Unknown` and left the number out.
 - A response that was cut, aborted or still open when the capture ended keeps its server address and
   its TLS details. Playwright leaves both out of the HAR, so its AS read as unknown.
-- An HTTP error without a body no longer fails the capture. Its status, server address and AS are
-  reported. In a walk, `status` has its status and `error` is `null`.
+- An HTTP error without a body, or a 401 that asks for a password, no longer fails the capture. Its
+  status, server address and AS are reported. In a walk, `status` has its status and `error` is `null`.
 
 ### Changed
 
 - The summary's `schema` is 3. `hartography report` still reads schemas 1 and 2.
-- The report's table of hosts shows the AS next to the organization.
+- The report's table of hosts shows the AS next to the organization, and an unknown control lists its
+  networks. The warning on an error page says that the site's normal page can use other networks.
 - Pages of the documentation site have titles that name what they cover, such as "Chromium sandbox,
   seccomp and AppArmor". Their addresses are the same.
 - The documentation site no longer loads fonts from Google, badge images or data from GitHub's API.

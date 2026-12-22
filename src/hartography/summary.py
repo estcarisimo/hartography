@@ -620,7 +620,8 @@ def format_lookups(
     -------
     str
         A line that says what the table is, and columns HOST, AS BY DNS and AS BY TLS PROBE,
-        separated by two spaces. Empty if Chromium reported an address for every host.
+        separated by two spaces. Empty if there is no such host, or no
+        lookup gave an address for it.
     """
     rows = [
         (
@@ -639,7 +640,7 @@ def format_lookups(
             ),
         )
         for host in hosts
-        if not host.server_ips
+        if lookups[host.host] and not host.server_ips
     ]
     if not rows:
         return ""

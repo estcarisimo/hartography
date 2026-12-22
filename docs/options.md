@@ -69,8 +69,8 @@ or country, and an outage can look the same.
 The HAR and the summary are still written, because they record what the server sent, and the exit
 code is 0. A script should read [`page_status`](output.md#hostsummaryjson) in the summary.
 
-Chromium shows a page of its own for an error that has no body. The capture still succeeds: it keeps
-the status, the server's address and its AS, with 0 bytes received.
+Chromium does not load an error that has no body, or a 401 that asks for a password. The capture still
+succeeds. It keeps the status, the server's address and its AS, with 0 bytes received.
 
 If no server answers the page's request, for example because the connection is reset or the TLS
 handshake fails, the capture fails with exit code 1 and writes no files.

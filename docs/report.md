@@ -28,7 +28,8 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    [provider and per control category](providers-and-control.md). Each table adds up to the whole
    page and always has a row for what is unknown. `Top three's bytes` is the share of the three
    organizations with the most bytes. Organizations that originate the same prefix share one row,
-   which counts as one. So does an AS without an organization.
+   which counts as one. So does an AS without an organization. A summary of schema 1 or 2 adds up those
+   ASes, so if it has several, the report keeps them under what is unknown and lists their numbers.
 3. **Hosts by protocol**: how many hosts use each one. `QUIC (HTTP/3)` is explained under
    [the `TLS` column](output.md#the-tls-column).
 4. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another

@@ -52,7 +52,9 @@ DEFAULT_MAX_PAGES = 10
 DEFAULT_PAUSE = 5.0
 ROBOTS_REDIRECTS = 5
 NET_ERROR = re.compile(r"net::(ERR_[A-Z0-9_]+)")
-ERROR_WITHOUT_BODY = "ERR_HTTP_RESPONSE_CODE_FAILURE"
+ERRORS_AFTER_AN_ANSWER = frozenset(
+    {"ERR_HTTP_RESPONSE_CODE_FAILURE", "ERR_INVALID_AUTH_CREDENTIALS"}
+)
 LINKS = "a[href], area[href]"
 READ_LINKS = """elements => elements.map(element => {
     const href = element.getAttribute("href");
@@ -102,12 +104,15 @@ class _Peer(NamedTuple):
 
     Attributes
     ----------
+    status : int
+        HTTP status of the response.
     address : str or None
         Server IP address, or ``None`` if Chromium reported none.
     tls : dict or None
         TLS details, with the keys of the HAR's ``_securityDetails``, or ``None``.
     """
 
+    status: int
     address: str | None
     tls: dict[str, Any] | None
 
@@ -173,30 +178,48 @@ class _Recording:
     def read_peers(self) -> None:
         """Ask for the peer of every response that did not finish, while the context is open."""
         peers: dict[tuple[str, str], list[_Peer | None]] = {}
+        for request in tuple(self._requests):
+            response = self._unfinished.get(request)
+            peers.setdefault((request.method, request.url), []).append(
+                self._read_peer(response) if response is not None else None
+            )
+        self._peers = {key: found for key, found in peers.items() if any(found)}
+
+    def _read_peer(self, response: Response) -> _Peer | None:
+        """Ask for the peer of one response.
+
+        Parameters
+        ----------
+        response : playwright.sync_api.Response
+            A response whose request did not finish.
+
+        Returns
+        -------
+        _Peer or None
+            The peer, or ``None`` if the browser no longer has it.
+        """
         try:
-            for request in self._requests:
-                response = self._unfinished.get(request)
-                peer = None
-                if response is not None:
-                    server = response.server_addr()
-                    details = response.security_details()
-                    peer = _Peer(
-                        server["ipAddress"] if server else None, dict(details) if details else None
-                    )
-                peers.setdefault((request.method, request.url), []).append(peer)
+            server = response.server_addr()
+            details = response.security_details()
         except Error as error:
             logger.warning(
-                "could not read the server addresses of unfinished responses: %s", error.message
+                "could not read the server address of %s: %s",
+                display_url(response.url)[0],
+                error.message,
             )
-            return
-        self._peers = {key: found for key, found in peers.items() if any(found)}
+            return None
+        return _Peer(
+            response.status,
+            server["ipAddress"] if server else None,
+            dict(details) if details else None,
+        )
 
     def load(self) -> dict[str, Any]:
         """Read the HAR and add the peers that :meth:`read_peers` found.
 
         A peer goes to the entry of its own request: the requests with one method and URL are in
-        the same order in the HAR. If the HAR has another number of them, their entries stay
-        without an address.
+        the same order in the HAR, which can also have later ones. If the HAR has fewer, or an
+        entry has another status, it stays without an address.
 
         Returns
         -------
@@ -217,14 +240,14 @@ class _Recording:
                 for entry in document["log"]["entries"]
                 if (entry["request"]["method"], entry["request"]["url"]) == (method, url)
             ]
-            if len(entries) != len(peers):
+            if len(entries) < len(peers):
                 logger.warning(
                     "could not tell which response of %s an address belongs to",
                     display_url(url)[0],
                 )
                 continue
-            for entry, peer in zip(entries, peers, strict=True):
-                if peer is None:
+            for entry, peer in zip(entries, peers, strict=False):
+                if peer is None or entry["response"]["status"] != peer.status:
                     continue
                 if peer.address is not None and server_ip(entry) is None:
                     entry["serverIPAddress"] = peer.address
@@ -1011,8 +1034,8 @@ def _load(
     -------
     _Loaded
         URL of the page after redirects, its HTTP status if Chromium reported one, and its links.
-        Chromium shows its own page instead of an HTTP error without a body. The URL and the
-        status are then those of the server's answer, and there are no links.
+        Chromium does not load an HTTP error without a body or a 401 that asks for a password.
+        The URL and the status are then those of the server's answer, and there are no links.
 
     Raises
     ------
@@ -1026,7 +1049,7 @@ def _load(
         try:
             page.goto(url, wait_until="load", timeout=timeout * 1000)
         except Error as error:
-            if error_code(error.message) == ERROR_WITHOUT_BODY and status.answer is not None:
+            if error_code(error.message) in ERRORS_AFTER_AN_ANSWER and status.answer is not None:
                 return _Loaded(*status.answer, None)
             raise CaptureError(f"could not load {url}: {error.message}") from error
         page.wait_for_timeout(settle * 1000)

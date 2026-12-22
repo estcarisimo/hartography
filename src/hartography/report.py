@@ -501,8 +501,8 @@ class Report:
     omitted_byte_share : float or None
         Fraction of the bytes that the omitted hosts served.
     lookups : Shown of LookupRow or None
-        The hosts without a server address, or ``None`` if ASes were not looked up or the
-        summary is older than this field.
+        The hosts without a server address for which a lookup gave one, or ``None`` if ASes were
+        not looked up or the summary is older than this field.
     dns : DnsSection or None
         DNS, or ``None`` if it was not looked up.
     tls : TlsSection or None
@@ -614,7 +614,9 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         summary["hosts"],
         key=lambda host: (host["host"] != page_host, -host["transfer_bytes"], host["host"]),
     )
-    organizations = _organization_rows(summary["organizations"])
+    organizations = _organization_rows(
+        summary["organizations"], one_row_per_origin=summary["schema"] >= LOOKUPS_SCHEMA
+    )
     routing = summary["routing"]
     dns = summary["dns"]
     return Report(
@@ -652,7 +654,14 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         hosts=_show((_host_row(host) for host in hosts), MAX_HOSTS),
         omitted_byte_share=_byte_share(hosts[MAX_HOSTS:], hosts),
         lookups=(
-            _show((_lookup_row(host) for host in hosts if not host["server_ips"]), MAX_ROWS)
+            _show(
+                (
+                    _lookup_row(host)
+                    for host in hosts
+                    if host["lookup_addresses"] and not host["server_ips"]
+                ),
+                MAX_ROWS,
+            )
             if routing and summary["schema"] >= LOOKUPS_SCHEMA
             else None
         ),
@@ -909,13 +918,18 @@ def _row(record: dict[str, Any], name: str, detail: str, *, identified: bool) ->
     )
 
 
-def _organization_rows(records: list[dict[str, Any]] | None) -> list[ShareRow] | None:
+def _organization_rows(
+    records: list[dict[str, Any]] | None, *, one_row_per_origin: bool
+) -> list[ShareRow] | None:
     """Return one row per record of the summary's ``organizations``.
 
     Parameters
     ----------
     records : list of dict or None
         The records.
+    one_row_per_origin : bool
+        Whether each record without an organization is about one set of origin ASes. Before
+        schema 3, one record added up unrelated ASes, so several of them identify nobody.
 
     Returns
     -------
@@ -932,8 +946,12 @@ def _organization_rows(records: list[dict[str, Any]] | None) -> list[ShareRow] |
     for record in records:
         organizations = record["organizations"]
         if record["attribution"] == Attribution.UNKNOWN_ORGANIZATION:
-            label = unnamed_label(system["asn"] for system in record["ases"])
-            rows.append(_row(record, label, "", identified=True))
+            asns = [system["asn"] for system in record["ases"]]
+            if one_row_per_origin or len(asns) == 1:
+                rows.append(_row(record, unnamed_label(asns), "", identified=True))
+            else:
+                reason = f"no organization for {_first([f'AS{asn}' for asn in asns], MAX_REASONS)}"
+                rows.append(_row(record, "Unknown", reason, identified=False))
             continue
         if not organizations:
             reason = ORGANIZATION_REASONS[record["attribution"]]

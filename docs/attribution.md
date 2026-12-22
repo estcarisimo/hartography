@@ -38,8 +38,8 @@ event for the same response.
 
 A request that got no response has no address: the name did not resolve, the connection was refused or
 reset, the TLS handshake failed, or something blocked the request. It counts as failed and is in no
-share. If Chromium reported no address for a host, a separate table shows the ASes of the addresses
-that Hartography found by itself:
+share. If Chromium reported no address for a host and Hartography found one by itself, a separate
+table shows its AS:
 
 | Column | Whose address |
 | --- | --- |

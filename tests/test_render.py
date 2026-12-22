@@ -253,6 +253,7 @@ def test_no_width_needs_sideways_scrolling(
         ({}, 1),
         ({"servers": TYPICAL}, 1),
         ({"page_status": 403}, 1),
+        ({"servers": TYPICAL, "page_status": 503}, 1),
         ({"routing": False, "dns": False, "tls": False}, 1),
         ({"servers": many_servers()}, 2),
         ({"walk": synthetic_walk(10)}, 1),

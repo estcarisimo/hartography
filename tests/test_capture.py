@@ -171,6 +171,46 @@ def test_an_error_without_a_body_keeps_its_status_and_its_server(tmp_path: Path,
     assert {server_ip(entry) for entry in entries} == {"127.0.0.1"}
 
 
+@pytest.mark.behaviour
+@pytest.mark.parametrize("body", ["", "sign in"])
+def test_a_page_that_asks_for_a_password_keeps_its_status_and_its_server(
+    tmp_path: Path, body: str
+) -> None:
+    har_path = tmp_path / "page.har"
+    page = Page(401, body, headers={"WWW-Authenticate": 'Basic realm="private"'})
+    with serve_pages({"/": page}) as url:
+        result = capture(url, har_path, settle=0)
+    assert (result.final_url, result.page_status) == (url, 401)
+    (entry,) = load_har(har_path)["log"]["entries"]
+    assert server_ip(entry) == "127.0.0.1"
+
+
+@pytest.mark.behaviour
+def test_requests_made_while_the_capture_ends_do_not_cost_an_address(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+
+    def cut_the_third(connection: socket.socket, server: LocalServer) -> None:
+        connection.recv(4096)
+        head = b"HTTP/1.1 200 OK\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n"
+        length = b"5000" if server.connections == 3 else b"4"
+        connection.sendall(head + b"Content-Length: " + length + b"\r\n\r\ndone")
+
+    with serve_connections(cut_the_third) as server:
+        target = f"http://127.0.0.1:{server.port}/"
+        script = f"setInterval(() => fetch('{target}').catch(() => 0), 5)"
+        with serve_pages({"/": Page(200, f"<script>{script}</script>")}) as url:
+            capture(url, har_path, settle=0.5)
+    cut = [
+        entry
+        for entry in load_har(har_path)["log"]["entries"]
+        if entry["request"]["url"] == target
+        and entry["response"].get("_failureText")
+        and entry["response"]["status"] == 200
+    ]
+    assert cut
+    assert server_ip(cut[0]) == "127.0.0.1"
+
+
 def _cut(connection: socket.socket, _: LocalServer) -> None:
     connection.recv(4096)
     connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\ncut")

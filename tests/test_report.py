@@ -548,3 +548,33 @@ def test_a_host_without_a_server_address_shows_what_the_lookups_found(tmp_path: 
     assert sum(row.requests for row in report.organizations) == 7
     summary["schema"] = 2
     assert build_report(summary, SOURCE).lookups is None
+
+
+@pytest.mark.behaviour
+def test_unrelated_ases_of_an_older_summary_are_not_one_network(tmp_path: Path) -> None:
+    servers = (
+        Server("www.example.test", "203.0.113.130", (6000,)),
+        Server("cdn.example.test", "192.0.2.10", (4000,)),
+    )
+    summary = make_summary(tmp_path, servers)
+    summary["schema"] = 2
+    alone = build_report(summary, SOURCE)
+    assert alone.headline.subject == UNNAMED
+    summary["organizations"][0]["ases"].append({"asn": 64511, "name": None})
+    report = build_report(summary, SOURCE)
+    assert report.headline.subject == ""
+    assert report.headline.text == "It is not known who served 60.0% of the page's bytes."
+    assert report.organizations is not None
+    assert [(row.name, row.identified) for row in report.organizations] == [
+        ("Example CDN, Inc.", True),
+        ("Unknown", False),
+    ]
+    assert "no organization for AS64501, AS64511" in report.organizations[-1].detail
+
+
+@pytest.mark.behaviour
+def test_hosts_that_no_lookup_found_have_no_table(tmp_path: Path) -> None:
+    dead = Server("dead.example.test", None, (), failed=1)
+    report = _report(tmp_path, (*ORDINARY[:1], dead), dns=False, tls=False)
+    assert report.lookups is not None
+    assert report.lookups.items == ()
