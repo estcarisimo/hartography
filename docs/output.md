@@ -10,12 +10,15 @@ it was, even with `--force`.
 The sanitized HAR. With [`--depth`](walk.md), it holds every page that was loaded, each one under
 `log.pages` with its requests under `log.entries`. Response bodies and submitted data (`postData`)
 are left out, the `cookies` lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and
-`Proxy-Authorization` headers are removed. Other headers, sizes, server IPs and TLS details are
-kept. Hartography adds the server IP and the TLS details of a response that did not finish, because
+`Proxy-Authorization` headers are removed. The user name and the password of a URL, as in
+`https://user:password@example.com/`, are removed from request URLs, `redirectURL`, page titles and
+the headers that are kept, such as `Location` and `Referer`. Other headers, sizes, server IPs and TLS
+details are kept. Hartography adds the server IP and the TLS details of a response that did not finish, because
 [Playwright leaves them out](attribution.md#where-the-address-comes-from).
 
-> **Before you share a HAR, look through it.** URLs are kept whole and so are custom headers, so a
-> token that a site puts in a query string or in a header such as `X-Api-Key` is still there.
+> **Before you share a HAR, look through it.** Paths, query strings and custom headers are kept, so a
+> token that a site puts in a query string or in a header such as `X-Api-Key` is still there. A query
+> string can also hold another URL with its password.
 
 ## `<host>.summary.json`
 
@@ -37,7 +40,8 @@ kept. Hartography adds the server IP and the TLS details of a response that did 
   has no `cdn_cgi` key, and `hartography report` reads it as zero.
 - **Every other field adds up all the pages.** With a walk, the hosts, organizations, providers,
   control, DNS and TLS probes cover every page that was loaded. `url`, `final_url` and
-  `page_status` are those of the first page, and keep its query string.
+  `page_status` are those of the first page. The URLs keep their query string, but no user name or
+  password.
 - **One record per host** has requests, failed requests, bytes, server IPs, TLS details and, under
   `addresses`, the prefix, origin ASes and organizations of each IP. Requests that never got a
   response count as failed only. A 403 or a 500 is a response, so it does not count as failed.

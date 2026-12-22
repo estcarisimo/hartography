@@ -23,6 +23,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - An HTTP error without a body, or a 401 that asks for a password, no longer fails the capture. Its
   status, server address and AS are reported. In a walk, `status` has its status and `error` is `null`.
 
+### Security
+
+- The user name and the password of a URL, as in `https://user:password@example.com/`, are removed
+  from the saved HAR and from `final_url` in the summary. A redirect, a link or a subresource could
+  put them there. A HAR or a summary that an earlier version saved can still have them.
+
 ### Changed
 
 - The summary's `schema` is 3. `hartography report` still reads schemas 1 and 2.

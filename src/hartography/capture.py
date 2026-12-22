@@ -25,7 +25,7 @@ from playwright.sync_api import (
 )
 
 from hartography.browser import launch_chromium
-from hartography.har import load_har, sanitize, server_ip
+from hartography.har import load_har, sanitize, server_ip, strip_userinfo
 from hartography.walk import (
     FIRST_ERROR_STATUS,
     TOO_MANY_REQUESTS,
@@ -77,7 +77,7 @@ class CaptureResult:
     url : str
         URL that was requested, after normalization.
     final_url : str
-        URL of the page after redirects.
+        URL of the page after redirects, without a user name or a password.
     page_status : int or None
         HTTP status of the document at ``final_url``, or ``None`` if Chromium reported none.
     browser_version : str
@@ -263,7 +263,7 @@ class _Loaded:
     Attributes
     ----------
     final_url : str
-        URL of the page after redirects.
+        URL of the page after redirects, without a user name or a password.
     status : int or None
         HTTP status of its document, or ``None`` if Chromium reported none.
     links : tuple of Link or None
@@ -1050,10 +1050,13 @@ def _load(
             page.goto(url, wait_until="load", timeout=timeout * 1000)
         except Error as error:
             if error_code(error.message) in ERRORS_AFTER_AN_ANSWER and status.answer is not None:
-                return _Loaded(*status.answer, None)
+                answered_url, answered_status = status.answer
+                return _Loaded(strip_userinfo(answered_url), answered_status, None)
             raise CaptureError(f"could not load {url}: {error.message}") from error
         page.wait_for_timeout(settle * 1000)
-        return _Loaded(page.url, status.current, _read_links(page) if links else None)
+        return _Loaded(
+            strip_userinfo(page.url), status.current, _read_links(page) if links else None
+        )
     except Error as error:
         raise CaptureError(f"capture of {url} failed: {error.message}") from error
 

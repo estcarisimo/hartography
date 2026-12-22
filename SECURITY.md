@@ -36,8 +36,10 @@ before public disclosure.
 - The saved HAR has no bodies, no submitted form data, no cookies and no `Cookie`, `Set-Cookie`,
   `Authorization` or `Proxy-Authorization` headers. Chromium's unsanitized recording is written
   to a temporary directory that only the current user can read, and deleted when the capture
-  ends or fails; a process killed with `SIGKILL` can leave it there. URLs and other headers are
-  kept as they are, so a token in a query string or in a custom header stays in the HAR.
+  ends or fails; a process killed with `SIGKILL` can leave it there. The user name and the
+  password of a URL are removed from request URLs, `redirectURL`, page titles and the other headers.
+  Paths, query strings and the rest of those headers are kept as they are, so a token in a query
+  string or in a custom header stays in the HAR.
 - Unless `--no-routing` or `--routing-offline` is given, `hartography capture` also downloads
   public datasets over HTTPS from `publicdata.caida.org` (prefix-to-AS through `originet`, and
   AS2Org) before it loads the page. CAIDA sees the request's IP address and which files were

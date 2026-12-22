@@ -12,6 +12,7 @@ from hartography.har import (
     load_har,
     sanitize,
     server_ip,
+    strip_userinfo,
     summarize,
     tls_details,
 )
@@ -256,3 +257,70 @@ def test_sanitize_removes_cookies_credentials_and_post_data() -> None:
             },
         }
     ]
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://user:secret@a.test:8443/b?q=1#c", "https://a.test:8443/b?q=1#c"),
+        ("https://user@a.test/", "https://a.test/"),
+        ("https://:secret@a.test/", "https://a.test/"),
+        ("HTTPS://us@er:se:cr@et@a.test/", "HTTPS://a.test/"),
+        ("https://user:secret@[2001:db8::1]/", "https://[2001:db8::1]/"),
+        ("wss://user:secret@a.test/socket", "wss://a.test/socket"),
+        ("//user:secret@a.test/b", "//a.test/b"),
+        ("https:\\\\user:secret@a.test/", "https:\\\\a.test/"),
+        ("https:user:secret@a.test/", "https:a.test/"),
+        ('https://user:se cr"et@a.test/', "https://a.test/"),
+        ("https://a.test/@user/b@c", "https://a.test/@user/b@c"),
+        ("https://a.test?mail=b@c.test", "https://a.test?mail=b@c.test"),
+        ("https://a.test/?next=https://u:p@b.test/", "https://a.test/?next=https://u:p@b.test/"),
+        ("/b?next=//u:p@b.test/", "/b?next=//u:p@b.test/"),
+        ("mailto:user@a.test", "mailto:user@a.test"),
+        ("data:text/plain,//u:p@b.test", "data:text/plain,//u:p@b.test"),
+        ("about:blank", "about:blank"),
+        ("", ""),
+    ],
+)
+def test_strip_userinfo_changes_only_the_host_part(url: str, expected: str) -> None:
+    assert strip_userinfo(url) == expected
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize(
+    ("name", "value", "expected"),
+    [
+        ("Location", "//u:p@a.test/?next=//v:q@b.test/", "//a.test/?next=//v:q@b.test/"),
+        ("REFERER", "https://u:p@a.test/b?q=1", "https://a.test/b?q=1"),
+        ("content-location", "https://u:p@a.test/b", "https://a.test/b"),
+        ("Refresh", "0;url=https://u:p@a.test/b?q=1", "0;url=https://a.test/b?q=1"),
+        ("Link", "<https://u:p@a.test/x>, <//v:q@b.test>", "<https://a.test/x>, <//b.test>"),
+        ("Report-To", r'{"url":"https:\/\/u:p@a.test\/r"}', r'{"url":"https:\/\/a.test\/r"}'),
+        ("From", "someone@a.test", "someone@a.test"),
+        ("Link", "<https://a.test/npm/pkg@1.0/x.js>", "<https://a.test/npm/pkg@1.0/x.js>"),
+        ("Link", "<https://a.test//@scope/x.js>", "<https://a.test//@scope/x.js>"),
+    ],
+)
+def test_sanitize_strips_the_urls_in_headers(name: str, value: str, expected: str) -> None:
+    exchange = entry("https://a.test/")
+    exchange["request"]["headers"] = [{"name": name, "value": value}]
+    exchange["response"]["headers"] = [{"name": name, "value": value}]
+    sanitize({"log": {"entries": [exchange]}})
+    stripped = [{"name": name, "value": expected}]
+    assert exchange["request"]["headers"] == stripped
+    assert exchange["response"]["headers"] == stripped
+
+
+@pytest.mark.behaviour
+def test_sanitize_strips_the_urls_in_page_titles() -> None:
+    page = {"title": "a@b.test read https://u:p'w@a.test/x?q=1 and //v@c.test"}
+    sanitize({"log": {"pages": [page], "entries": []}})
+    assert page == {"title": "a@b.test read https://a.test/x?q=1 and //c.test"}
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("log", [{"pages": [{}], "entries": []}, {"entries": [{}]}])
+def test_sanitize_rejects_a_malformed_document(log: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="malformed HAR"):
+        sanitize({"log": log})
