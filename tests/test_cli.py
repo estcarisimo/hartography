@@ -457,7 +457,7 @@ def test_capture_reports_providers_and_control(
     assert re.search(r"^CONTROL ", result.stdout, re.MULTILINE)
     assert line in result.stdout
     summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
-    assert summary["schema"] == 2
+    assert summary["schema"] == 3
     assert summary["walk"] is None
     assert summary["rules"]["file"] == "networks.toml"
     assert summary["site_country"] == site
@@ -584,7 +584,7 @@ def test_capture_reports_dns_apart_from_the_server_addresses(
     assert [host["dns"] for host in without_dns["hosts"]] == [None, None]
     assert without_dns["organizations"] == with_dns["organizations"]
     for host in [*with_dns["hosts"], *without_dns["hosts"]]:
-        del host["dns"]
+        del host["dns"], host["lookup_addresses"]
     assert without_dns["hosts"] == with_dns["hosts"]
 
 
@@ -915,7 +915,7 @@ def test_capture_walks_the_site_end_to_end(tmp_path: Path) -> None:
     assert [line.split()[1] for line in lines[9:12]] == ["200", "200", "404"]
     (summary_path,) = tmp_path.glob("*.summary.json")
     summary = json.loads(summary_path.read_text())
-    assert summary["schema"] == 2
+    assert summary["schema"] == 3
     assert [page["status"] for page in summary["walk"]["pages"]] == [200, 200, 404]
     assert summary["hosts"][0]["requests"] == sum(
         page["requests"] for page in summary["walk"]["pages"]
@@ -927,3 +927,38 @@ def test_capture_walks_the_site_end_to_end(tmp_path: Path) -> None:
         assert "walk-secret" not in text
     (har_path,) = tmp_path.glob("*.har")
     assert "walk-secret" in har_path.read_text()
+
+
+@pytest.mark.behaviour
+def test_a_host_that_never_answered_shows_the_ases_of_its_lookups(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    answered = {
+        "request": {"url": "https://www.example.test/"},
+        "response": {"status": 503, "_transferSize": 1200},
+        "serverIPAddress": "203.0.113.130",
+    }
+    rejected = {
+        "request": {"url": "https://cdn.example.test/a.js"},
+        "response": {"status": -1, "_failureText": "net::ERR_CERT_AUTHORITY_INVALID"},
+    }
+    har: dict[str, object] = {"log": {"entries": [answered, rejected]}}
+    monkeypatch.setattr("hartography.cli.capture", _fake_capture(har, page_status=503))
+    result = runner.invoke(app, ["capture", "www.example.test", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    rows = [re.split(r"  +", line) for line in result.stdout.splitlines()]
+    unnamed = "AS64501 (unknown organization)"
+    assert [unnamed, "-", "AS64501", "1", "100.0", "1200", "100.0"] in rows
+    header = rows.index(["HOST", "AS BY DNS", "AS BY TLS PROBE"])
+    assert "count in no share" in rows[header - 1][0]
+    both = "AS64496_64500 Example CDN, Inc. / Example Hosting S.A."
+    assert rows[header + 1][:2] == ["cdn.example.test", both]
+    assert rows[header + 2] == [""]
+    summary = json.loads((tmp_path / "www.example.test.summary.json").read_text())
+    dead = next(host for host in summary["hosts"] if host["host"] == "cdn.example.test")
+    assert dead["addresses"] == []
+    by_dns = [item for item in dead["lookup_addresses"] if item["sources"] == ["dns"]]
+    assert [(item["address"], item["origins"]) for item in by_dns] == [
+        ("203.0.113.81", "64496_64500")
+    ]
+    assert [share["requests"] for share in summary["organizations"]] == [1]

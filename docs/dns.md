@@ -11,7 +11,8 @@ used), Cloudflare (`1.1.1.1`), Google (`8.8.8.8`) and Quad9 (`9.9.9.9`).
 These answers describe DNS, **not who served the page**. `IPS`, `AS`, `ORGANIZATION` and the
 organization shares come only from the addresses Chromium connected to. A lookup made seconds
 later can return other addresses, and the two are kept apart in the tables and in the
-[summary](output.md).
+[summary](output.md). If Chromium reported no address for a host, a
+[separate table](attribution.md#where-the-address-comes-from) shows the ASes of these answers.
 
 ## The DNS table
 

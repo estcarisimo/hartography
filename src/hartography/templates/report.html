@@ -36,7 +36,7 @@
 </section>
 {% endmacro %}
 {% macro cell(text, label, limit, wide=false) %}
-<td data-label="{{ label }}" class="{{ 'wide' if wide }}{{ ' whole' if text | length <= 24 }}">{{ text | short(limit) }}</td>
+<td data-label="{{ label }}" class="{{ 'wide' if wide }}{{ ' whole' if text | length <= 28 }}">{{ text | short(limit) }}</td>
 {%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
@@ -120,8 +120,8 @@ footer { margin-top: 1.3rem; padding-top: .6rem; border-top: 1px solid var(--lin
 @media print {
   html { font-size: 8pt; }
   body { padding: 0; max-width: none; line-height: 1.3; font-family: "Liberation Sans", Arial, sans-serif; }
-  .answer { margin: .7rem 0; }
-  section, footer { margin-top: .75rem; }
+  .answer { margin: .55rem 0; }
+  section, footer { margin-top: .6rem; }
   th, td { padding-block: .11rem; }
   .facts { padding: .4rem 0; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .bar { margin-top: .3rem; }
@@ -132,7 +132,7 @@ footer { margin-top: 1.3rem; padding-top: .6rem; border-top: 1px solid var(--lin
 {% if report.error_page %}
 <div class="notice alarm" role="alert">
 <strong>Warning: this is an error page, not the site</strong>
-The server answered HTTP {{ report.page_status }}. Everything below describes that error page, so it does not say where the site is hosted.
+The server answered HTTP {{ report.page_status }}. Everything below describes that page. The site's normal page can use other networks.
 </div>
 {% elif report.page_status is none %}
 <div class="notice">
@@ -213,13 +213,13 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 <section>
 <h2>Main hosts</h2>
 <table class="stack">
-<thead><tr><th scope="col">Host</th>{% if report.organizations is not none %}<th scope="col">Organization</th>{% endif %}<th scope="col" class="number">Received</th><th scope="col" class="number">Requests</th><th scope="col">Protocol</th><th scope="col">Certificate issuer</th>{% if report.tls is not none %}<th scope="col">Own TLS check</th>{% endif %}</tr></thead>
+<thead><tr><th scope="col">Host</th>{% if report.organizations is not none %}<th scope="col">AS and organization</th>{% endif %}<th scope="col" class="number">Received</th><th scope="col" class="number">Requests</th><th scope="col">Protocol</th><th scope="col">Certificate issuer</th>{% if report.tls is not none %}<th scope="col">Own TLS check</th>{% endif %}</tr></thead>
 <tbody>
 {% for row in report.hosts.items %}
 <tr>
 {{ host_cell(row.name) }}
 {% if report.organizations is not none %}
-{{ cell(row.organization or '-', 'Organization', 60, wide=true) }}
+{{ cell(row.network or '-', 'AS and organization', 60, wide=true) }}
 {% endif %}
 <td class="number" data-label="Received">{{ row.transfer_bytes | size }}</td>
 <td class="number" data-label="Requests">{{ '{:,}'.format(row.requests) }}{% if row.failed %} <small>+{{ '{:,}'.format(row.failed) }} failed</small>{% endif %}</td>
@@ -291,6 +291,22 @@ Resolvers were not compared, because fewer than two answered.
 </section>
 </div>
 {% endif %}
+{% set with_lookups = report.lookups is not none and report.lookups.items %}
+{% if with_lookups %}
+<div class="pair">
+<section>
+<h2>Hosts without a server address <small>Own lookups, not in the shares</small></h2>
+<table class="stack">
+<thead><tr><th scope="col">Host</th><th scope="col">AS by DNS</th><th scope="col">AS by own TLS check</th></tr></thead>
+<tbody>
+{% for row in report.lookups.items %}
+<tr>{{ host_cell(row.host) }}{{ cell(row.dns or '-', 'AS by DNS', 60, wide=true) }}{{ cell(row.tls_probe or '-', 'AS by own TLS check', 60, wide=true) }}</tr>
+{% endfor %}
+</tbody>
+</table>
+{{ more(report.lookups, 'host') }}
+</section>
+{% endif %}
 <section>
 <h2>TLS certificates</h2>
 {% if report.tls is none %}
@@ -309,6 +325,9 @@ Resolvers were not compared, because fewer than two answered.
 {% endif %}
 {% endif %}
 </section>
+{% if with_lookups %}
+</div>
+{% endif %}
 <section>
 <h2>Limits</h2>
 <ul class="meta">

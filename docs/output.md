@@ -11,14 +11,17 @@ The sanitized HAR. With [`--depth`](walk.md), it holds every page that was loade
 `log.pages` with its requests under `log.entries`. Response bodies and submitted data (`postData`)
 are left out, the `cookies` lists are empty, and the `Cookie`, `Set-Cookie`, `Authorization` and
 `Proxy-Authorization` headers are removed. Other headers, sizes, server IPs and TLS details are
-kept.
+kept. Hartography adds the server IP and the TLS details of a response that did not finish, because
+[Playwright leaves them out](attribution.md#where-the-address-comes-from).
 
 > **Before you share a HAR, look through it.** URLs are kept whole and so are custom headers, so a
 > token that a site puts in a query string or in a header such as `X-Api-Key` is still there.
 
 ## `<host>.summary.json`
 
-- **`schema`** is 2. Schema 1 had no `walk`. `hartography report` reads both.
+- **`schema`** is 3. Schema 1 had no `walk`. Schema 2 had no `lookup_addresses`, and its
+  `organizations` had one record for all the ASes without an organization. `hartography report` reads
+  all three.
 - **`page_status`** is the HTTP status of the page at `final_url`, after redirects. Statuses of
   subresources and iframes are only in the HAR. If it is 400 or higher, the rest of the summary
   describes the [error page](options.md#when-the-page-is-an-error) the server returned.
@@ -39,7 +42,7 @@ kept.
   `addresses`, the prefix, origin ASes and organizations of each IP. Requests that never got a
   response count as failed only. A 403 or a 500 is a response, so it does not count as failed.
 - **`organizations`** has the requests, bytes and shares (fractions from 0 to 1) per
-  [organization](attribution.md).
+  [organization](attribution.md). ASes without an organization have one record per set of origin ASes.
 - **`routing`** has the snapshots used, with their dates and URLs, and `update_check`.
 - **`providers`** and **`control`** have the requests, bytes and shares per
   [provider and per control category](providers-and-control.md). Those of each host also have the
@@ -51,10 +54,13 @@ kept.
 - **The top-level `dns`** lists the [resolvers](dns.md) and how their lookups ended.
 - **The host's `tls_probes`** has the results of [Hartography's own handshakes](tls.md), one per
   port. The TLS details above are Chromium's.
+- **The host's `lookup_addresses`** has the prefix, origin ASes and organizations of each address that
+  DNS or a TLS probe gave, whether or not Chromium used it. `sources` says which: `dns`, `tls_probe`
+  or both. They are [in no share](attribution.md#where-the-address-comes-from).
 - **The top-level `tls_probes`** has the trust store, the timeout and how the probes ended.
 
 Fields the browser did not report are `null`. So are the routing, provider and control fields with
-`--no-routing`, the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
+`--no-routing`, as is `lookup_addresses`, the DNS fields with `--no-dns` and the `tls_probes` fields with `--no-tls-probe`.
 
 ## The `TLS` column
 

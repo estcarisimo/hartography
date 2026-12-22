@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
 from playwright.sync_api import (
@@ -19,12 +19,13 @@ from playwright.sync_api import (
     Error,
     Frame,
     Page,
+    Request,
     Response,
     sync_playwright,
 )
 
 from hartography.browser import launch_chromium
-from hartography.har import load_har, sanitize
+from hartography.har import load_har, sanitize, server_ip
 from hartography.walk import (
     FIRST_ERROR_STATUS,
     TOO_MANY_REQUESTS,
@@ -51,6 +52,7 @@ DEFAULT_MAX_PAGES = 10
 DEFAULT_PAUSE = 5.0
 ROBOTS_REDIRECTS = 5
 NET_ERROR = re.compile(r"net::(ERR_[A-Z0-9_]+)")
+ERROR_WITHOUT_BODY = "ERR_HTTP_RESPONSE_CODE_FAILURE"
 LINKS = "a[href], area[href]"
 READ_LINKS = """elements => elements.map(element => {
     const href = element.getAttribute("href");
@@ -95,6 +97,142 @@ class CaptureResult:
     walk: Walk | None = None
 
 
+class _Peer(NamedTuple):
+    """Who sent one response, as Chromium reported it with the response headers.
+
+    Attributes
+    ----------
+    address : str or None
+        Server IP address, or ``None`` if Chromium reported none.
+    tls : dict or None
+        TLS details, with the keys of the HAR's ``_securityDetails``, or ``None``.
+    """
+
+    address: str | None
+    tls: dict[str, Any] | None
+
+
+class _Recording:
+    """The HAR of one browser context, completed with the peers that Playwright leaves out.
+
+    Playwright writes the server address and the TLS details of a response only when the request
+    finishes. A response that was cut, aborted or still open when the capture ended has neither
+    in the HAR, although Chromium reported both for it.
+
+    Attributes
+    ----------
+    path : pathlib.Path
+        Where Playwright writes the HAR when the context closes.
+    """
+
+    def __init__(self, path: Path) -> None:
+        """Describe a recording that has not started.
+
+        Parameters
+        ----------
+        path : pathlib.Path
+            Where Playwright writes the HAR when the context closes.
+        """
+        self.path = path
+        self._requests: list[Request] = []
+        self._unfinished: dict[Request, Response] = {}
+        self._peers: dict[tuple[str, str], list[_Peer | None]] = {}
+
+    def follow(self, context: BrowserContext) -> None:
+        """Start following ``context``, which must not have loaded anything yet.
+
+        Parameters
+        ----------
+        context : playwright.sync_api.BrowserContext
+            The context that records to ``path``.
+        """
+        context.on("request", self._requests.append)
+        context.on("response", self._on_response)
+        context.on("requestfinished", self._on_finished)
+
+    def _on_response(self, response: Response) -> None:
+        """Remember a response until its request finishes.
+
+        Parameters
+        ----------
+        response : playwright.sync_api.Response
+            Any response in the context.
+        """
+        self._unfinished[response.request] = response
+
+    def _on_finished(self, request: Request) -> None:
+        """Forget a response that Playwright records whole.
+
+        Parameters
+        ----------
+        request : playwright.sync_api.Request
+            A request that finished.
+        """
+        self._unfinished.pop(request, None)
+
+    def read_peers(self) -> None:
+        """Ask for the peer of every response that did not finish, while the context is open."""
+        peers: dict[tuple[str, str], list[_Peer | None]] = {}
+        try:
+            for request in self._requests:
+                response = self._unfinished.get(request)
+                peer = None
+                if response is not None:
+                    server = response.server_addr()
+                    details = response.security_details()
+                    peer = _Peer(
+                        server["ipAddress"] if server else None, dict(details) if details else None
+                    )
+                peers.setdefault((request.method, request.url), []).append(peer)
+        except Error as error:
+            logger.warning(
+                "could not read the server addresses of unfinished responses: %s", error.message
+            )
+            return
+        self._peers = {key: found for key, found in peers.items() if any(found)}
+
+    def load(self) -> dict[str, Any]:
+        """Read the HAR and add the peers that :meth:`read_peers` found.
+
+        A peer goes to the entry of its own request: the requests with one method and URL are in
+        the same order in the HAR. If the HAR has another number of them, their entries stay
+        without an address.
+
+        Returns
+        -------
+        dict
+            The HAR document, not sanitized.
+
+        Raises
+        ------
+        OSError
+            If the file cannot be read.
+        ValueError
+            If it is not a HAR.
+        """
+        document = load_har(self.path)
+        for (method, url), peers in self._peers.items():
+            entries = [
+                entry
+                for entry in document["log"]["entries"]
+                if (entry["request"]["method"], entry["request"]["url"]) == (method, url)
+            ]
+            if len(entries) != len(peers):
+                logger.warning(
+                    "could not tell which response of %s an address belongs to",
+                    display_url(url)[0],
+                )
+                continue
+            for entry, peer in zip(entries, peers, strict=True):
+                if peer is None:
+                    continue
+                if peer.address is not None and server_ip(entry) is None:
+                    entry["serverIPAddress"] = peer.address
+                if peer.tls is not None:
+                    entry.setdefault("_securityDetails", peer.tls)
+        return document
+
+
 @dataclass(frozen=True)
 class _Loaded:
     """What one page load gave.
@@ -132,8 +270,8 @@ class _Visit:
         Short code of why it did not load, or ``None``.
     links : int or None
         Links read on the page, or ``None`` if they could not be read.
-    recording : pathlib.Path
-        Where Chromium recorded its HAR.
+    recording : _Recording
+        Its HAR.
     """
 
     url: str
@@ -142,7 +280,7 @@ class _Visit:
     status: int | None
     error: str | None
     links: int | None
-    recording: Path
+    recording: _Recording
 
 
 @dataclass(frozen=True)
@@ -179,6 +317,8 @@ class _PageStatus:
     ----------
     current : int or None
         Status of the document in the main frame, or ``None`` if Chromium reported none.
+    answer : tuple of str and int, or None
+        URL and status of the last response to a navigation of the main frame, or ``None``.
     """
 
     def __init__(self, page: Page) -> None:
@@ -190,6 +330,7 @@ class _PageStatus:
             The page to follow.
         """
         self.current: int | None = None
+        self.answer: tuple[str, int] | None = None
         self._received: int | None = None
         self._page = page
         page.on("response", self._on_response)
@@ -210,6 +351,7 @@ class _PageStatus:
             and response.status not in STATUSES_WITHOUT_DOCUMENT
         ):
             self._received = response.status
+            self.answer = (response.url, response.status)
 
     def _on_navigated(self, frame: Frame) -> None:
         """Take the remembered status when the main frame shows a new document.
@@ -333,13 +475,15 @@ def capture(
         raise ValueError(f"invalid walk: depth {depth}, max_pages {max_pages}, pause {pause}")
     started_at = datetime.now(tz=UTC)
     with tempfile.TemporaryDirectory(prefix="hartography-") as directory:
-        recording = Path(directory) / "recording.har"
+        recording = _Recording(Path(directory) / "recording.har")
         with sync_playwright() as playwright:
             browser = launch_chromium(playwright)
             browser_version = browser.version
             try:
                 context = _open(browser, url, recording, ignore_https_errors=ignore_https_errors)
-                entry = _record(context, url, timeout=timeout, settle=settle, links=depth > 0)
+                entry = _record(
+                    context, recording, url, timeout=timeout, settle=settle, links=depth > 0
+                )
                 walked = None
                 if depth > 0:
                     first = _Visit(
@@ -399,7 +543,7 @@ def capture(
 
 
 def _open(
-    browser: Browser, url: str, recording: Path, *, ignore_https_errors: bool
+    browser: Browser, url: str, recording: _Recording, *, ignore_https_errors: bool
 ) -> BrowserContext:
     """Open a browser context that records its HAR to ``recording``.
 
@@ -409,8 +553,8 @@ def _open(
         The browser.
     url : str
         URL that the context is for, for the error message.
-    recording : pathlib.Path
-        Where Chromium writes the HAR when the context closes.
+    recording : _Recording
+        Where the HAR goes when the context closes.
     ignore_https_errors : bool
         Load pages whose certificate Chromium rejects.
 
@@ -425,8 +569,8 @@ def _open(
         If the context cannot be opened.
     """
     try:
-        return browser.new_context(
-            record_har_path=recording,
+        context = browser.new_context(
+            record_har_path=recording.path,
             record_har_mode="full",
             record_har_content="omit",
             ignore_https_errors=ignore_https_errors,
@@ -434,6 +578,8 @@ def _open(
         )
     except Error as error:
         raise CaptureError(f"could not open a browser for {url}: {error.message}") from error
+    recording.follow(context)
+    return context
 
 
 def _walk(
@@ -510,7 +656,7 @@ def _walk(
             browser,
             url,
             level,
-            directory / f"page-{len(visits)}.har",
+            _Recording(directory / f"page-{len(visits)}.har"),
             timeout=timeout,
             settle=settle,
             ignore_https_errors=ignore_https_errors,
@@ -569,7 +715,7 @@ def _visit(
     browser: Browser,
     url: str,
     depth: int,
-    recording: Path,
+    recording: _Recording,
     *,
     timeout: float,
     settle: float,
@@ -585,7 +731,7 @@ def _visit(
         The page.
     depth : int
         Its depth.
-    recording : pathlib.Path
+    recording : _Recording
         Where its HAR goes.
     timeout : float
         Seconds to wait for its ``load`` event.
@@ -607,7 +753,7 @@ def _visit(
     """
     context = _open(browser, url, recording, ignore_https_errors=ignore_https_errors)
     try:
-        loaded = _record(context, url, timeout=timeout, settle=settle, links=True)
+        loaded = _record(context, recording, url, timeout=timeout, settle=settle, links=True)
     except CaptureError as error:
         code = error_code(str(error))
         logger.warning("%s did not load: %s", display_url(url)[0], code)
@@ -695,12 +841,12 @@ def _fetch_robots(
     return Robots(url, RobotsOutcome.UNREACHABLE, status, None)
 
 
-def _save_sanitized(recordings: Sequence[Path], har_path: Path) -> list[tuple[int, int, int]]:
+def _save_sanitized(recordings: Sequence[_Recording], har_path: Path) -> list[tuple[int, int, int]]:
     """Join and sanitize the HARs in ``recordings`` and move the result onto ``har_path``.
 
     Parameters
     ----------
-    recordings : Sequence of pathlib.Path
+    recordings : Sequence of _Recording
         The HARs as Chromium recorded them, with cookies and credentials, one per page load. The
         first one must exist; a later one is missing if its context could not be closed.
     har_path : pathlib.Path
@@ -721,8 +867,8 @@ def _save_sanitized(recordings: Sequence[Path], har_path: Path) -> list[tuple[in
     partial = har_path.with_name(f"{har_path.name}.partial")
     try:
         documents = [
-            load_har(path) if index == 0 or path.exists() else None
-            for index, path in enumerate(recordings)
+            recording.load() if index == 0 or recording.path.exists() else None
+            for index, recording in enumerate(recordings)
         ]
         traffic = [
             visit_traffic(document["log"]["entries"]) if document else (0, 0, 0)
@@ -792,7 +938,13 @@ def _close_browser(browser: Browser) -> None:
 
 
 def _record(
-    context: BrowserContext, url: str, *, timeout: float, settle: float, links: bool = False
+    context: BrowserContext,
+    recording: _Recording,
+    url: str,
+    *,
+    timeout: float,
+    settle: float,
+    links: bool = False,
 ) -> _Loaded:
     """Load ``url`` in ``context``, keep recording for ``settle`` seconds, then close it.
 
@@ -802,6 +954,8 @@ def _record(
     ----------
     context : playwright.sync_api.BrowserContext
         A context created with ``record_har_path``.
+    recording : _Recording
+        The recording of ``context``.
     url : str
         Absolute HTTP(S) URL to load.
     timeout : float
@@ -824,8 +978,10 @@ def _record(
     try:
         loaded = _load(context, url, timeout=timeout, settle=settle, links=links)
     except CaptureError:
+        recording.read_peers()
         _discard(context, url)
         raise
+    recording.read_peers()
     try:
         context.close()
     except Error as error:
@@ -855,6 +1011,8 @@ def _load(
     -------
     _Loaded
         URL of the page after redirects, its HTTP status if Chromium reported one, and its links.
+        Chromium shows its own page instead of an HTTP error without a body. The URL and the
+        status are then those of the server's answer, and there are no links.
 
     Raises
     ------
@@ -868,6 +1026,8 @@ def _load(
         try:
             page.goto(url, wait_until="load", timeout=timeout * 1000)
         except Error as error:
+            if error_code(error.message) == ERROR_WITHOUT_BODY and status.answer is not None:
+                return _Loaded(*status.answer, None)
             raise CaptureError(f"could not load {url}: {error.message}") from error
         page.wait_for_timeout(settle * 1000)
         return _Loaded(page.url, status.current, _read_links(page) if links else None)

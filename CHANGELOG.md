@@ -10,9 +10,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 - The documentation site has a description, Open Graph and Twitter card tags on every page, JSON-LD
   about the software and its papers on the home page, a `robots.txt`, and a link to `llms.txt` in
   the footer.
+- If Chromium reported no server address for a host, the terminal and the report show the ASes of the
+  addresses that DNS and Hartography's own TLS handshake gave for it, in a table of their own. They
+  count in no share. The summary has them under each host's `lookup_addresses`.
+
+### Fixed
+
+- An AS without an organization in AS2Org is shown by its number, such as `AS64501 (unknown
+  organization)`, in its own row. The report put it under `Unknown` and left the number out.
+- A response that was cut, aborted or still open when the capture ended keeps its server address and
+  its TLS details. Playwright leaves both out of the HAR, so its AS read as unknown.
+- An HTTP error without a body no longer fails the capture. Its status, server address and AS are
+  reported. In a walk, `status` has its status and `error` is `null`.
 
 ### Changed
 
+- The summary's `schema` is 3. `hartography report` still reads schemas 1 and 2.
+- The report's table of hosts shows the AS next to the organization.
 - Pages of the documentation site have titles that name what they cover, such as "Chromium sandbox,
   seccomp and AppArmor". Their addresses are the same.
 - The documentation site no longer loads fonts from Google, badge images or data from GitHub's API.

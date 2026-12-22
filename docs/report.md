@@ -17,8 +17,9 @@ the summary, or in `--output-dir`. Everything in the report comes from the
 
 ## What it shows
 
-1. **The main answer**: the organization that served the most bytes, and its share. If more bytes
-   are unattributed than any organization served, the sentence says that first.
+1. **The main answer**: the organization that served the most bytes, and its share. An AS without an
+   organization in AS2Org is named by its number. If more bytes are unattributed than any of them
+   served, the sentence says that first.
    After a [walk](walk.md), the answer is about the bytes of every page, and `Pages` comes first
    among the numbers. A note below them says which origin was walked, how deep, how each page
    ended, why the walk stopped, what `robots.txt` allowed and what was left out. The summary lists
@@ -27,22 +28,26 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    [provider and per control category](providers-and-control.md). Each table adds up to the whole
    page and always has a row for what is unknown. `Top three's bytes` is the share of the three
    organizations with the most bytes. Organizations that originate the same prefix share one row,
-   which counts as one.
+   which counts as one. So does an AS without an organization.
 3. **Hosts by protocol**: how many hosts use each one. `QUIC (HTTP/3)` is explained under
    [the `TLS` column](output.md#the-tls-column).
 4. **Conflicting provider evidence**, if there is any: hosts whose names or headers point to another
    provider than their address does.
-5. **The main hosts**, with the protocol and the certificate issuer that Chromium saw, and the result
+5. **The main hosts**, with the AS and organization of their addresses, the protocol and the certificate issuer that Chromium saw, and the result
    of [Hartography's own TLS check](tls.md).
 6. **DNS**: zones, nameservers, CNAMEs and whether the [resolvers](dns.md) agree. They can give
    different addresses because a CDN answers each one differently, or because one blocks the name.
    The report does not say which cause applies. Names come from any of the resolvers. If they
    disagree about the zone of a host, the most specific one counts.
-7. **TLS certificates**: how many are valid, which one expires first and what is wrong with the
+7. **Hosts without a server address**, if there are any: the ASes of the addresses that
+   [Hartography's own lookups](attribution.md#where-the-address-comes-from) gave. They are not in the
+   shares.
+8. **TLS certificates**: how many are valid, which one expires first and what is wrong with the
    others.
 
 If the server answered with an [HTTP error](options.md#when-the-page-is-an-error), the report opens with
-a warning that it describes the error page and not the site. If Chromium reported no status, it says
+a warning that it describes the error page and not the site. The tables are the same as for any other
+page: they say which networks sent the error page and what it loaded. If Chromium reported no status, it says
 that the status is unknown. If part of the capture was turned off, as with `--no-dns`, its section says
 so.
 
@@ -55,7 +60,7 @@ out and names the summary file that has them:
 | --- | --- |
 | Organizations, providers | 5, then one row that adds up the others, then the unknown part |
 | Hosts | 10: the page's own host, then the ones with the most bytes |
-| Conflicts, DNS zones, CNAMEs, certificate problems | 5 each |
+| Conflicts, DNS zones, CNAMEs, hosts without a server address, certificate problems | 5 each |
 
 Long names are cut in the middle with `…`. An ordinary capture fits on one A4 page, and so does one
 after a walk. One that fills most of the lists, or has very long names, takes two.

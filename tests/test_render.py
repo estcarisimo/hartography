@@ -109,7 +109,7 @@ def test_hostile_values_are_text_in_html(tmp_path: Path) -> None:
         for result in host["dns"]["results"]:
             result["authority"].update(zone=PAYLOAD, nameservers=[PAYLOAD])
             result["a"]["cname_chain"] = [{"name": PAYLOAD, "target": PAYLOAD, "ttl": 1}]
-        for address in host["addresses"]:
+        for address in (*host["addresses"], *host["lookup_addresses"]):
             address["organizations"] = _hostile(address["organizations"])
         for record in host["providers"]:
             for item in (*record["providers"], *record["suggested"]):
@@ -180,6 +180,9 @@ def test_an_error_page_starts_with_a_warning(tmp_path: Path, status: int) -> Non
     body = html[html.index("<body>") :]
     assert body.index("Warning: this is an error page, not the site") < body.index("<header>")
     assert f"The server answered HTTP {status}." in body
+    normal = _html(tmp_path)
+    tables = body[body.index("<h2>Organizations</h2>") :]
+    assert tables == normal[normal.index("<h2>Organizations</h2>") :]
 
 
 @pytest.mark.behaviour

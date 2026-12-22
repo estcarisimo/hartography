@@ -79,7 +79,7 @@ RESULT = CaptureResult(
 def test_build_summary() -> None:
     summary = build_summary(RESULT, HOSTS)
     assert {key: summary[key] for key in summary if key != "hosts"} == {
-        "schema": 2,
+        "schema": 3,
         "hartography": __version__,
         "browser": "chromium 160.0.8195.19",
         "url": "https://www.example.test/",
@@ -109,6 +109,7 @@ def test_build_summary() -> None:
         "control": None,
         "dns": None,
         "tls_probes": None,
+        "lookup_addresses": None,
     }
     assert summary["hosts"][1]["tls"] == {
         "protocol": "TLS 1.3",
@@ -413,7 +414,7 @@ def tls_report() -> TlsReport:
 def test_tls_probes_stay_apart_from_what_chromium_saw(tls_report: TlsReport) -> None:
     plain = build_summary(RESULT, HOSTS)
     summary = build_summary(RESULT, HOSTS, tls=tls_report)
-    assert summary["schema"] == plain["schema"] == 2
+    assert summary["schema"] == plain["schema"] == 3
     assert summary["tls_probes"] == tls_report.to_record()
     probes = [host.pop("tls_probes") for host in summary["hosts"]]
     assert [[probe["port"] for probe in host] for host in probes[:2]] == [[443, 8443], [443]]

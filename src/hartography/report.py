@@ -13,9 +13,10 @@ from hartography import __version__
 from hartography.as2org import UpdateCheck
 from hartography.control import Control, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, PUBLIC_RESOLVERS
+from hartography.lookups import LookupSource
 from hartography.providers import EvidenceKind, ProviderBasis
 from hartography.routing import Attribution
-from hartography.summary import KIND_NAMES, SCHEMA_VERSION
+from hartography.summary import KIND_NAMES, SCHEMA_VERSION, unnamed_label
 from hartography.tls import ProbeOutcome, ValidationFailure
 from hartography.walk import (
     FIRST_ERROR_STATUS,
@@ -27,7 +28,9 @@ from hartography.walk import (
 )
 
 SUMMARY_SUFFIX = ".summary.json"
-SCHEMAS = (1, SCHEMA_VERSION)
+WALK_SCHEMA = 2
+LOOKUPS_SCHEMA = 3
+SCHEMAS = (1, WALK_SCHEMA, SCHEMA_VERSION)
 
 MAX_SHARES = 5
 MAX_HOSTS = 10
@@ -41,7 +44,6 @@ NAMED_RESOLVERS = ("system", *(resolver.name for resolver in PUBLIC_RESOLVERS))
 OTHER_RESOLVER = "another resolver"
 
 ORGANIZATION_REASONS = {
-    Attribution.UNKNOWN_ORGANIZATION: "AS without an organization",
     Attribution.NO_PREFIX: "no covering prefix",
     Attribution.NO_ADDRESS: "no server address",
 }
@@ -158,8 +160,8 @@ class ShareRow:
     byte_share : float or None
         Fraction of the page's bytes, or ``None`` when no bytes were received.
     identified : bool
-        Whether the row names someone. False for the unknown part and for the rows that were
-        added up because they do not fit.
+        Whether the row names an organization or an AS. False for the unknown part and for the
+        rows that were added up because they do not fit.
     """
 
     name: str
@@ -233,8 +235,9 @@ class HostRow:
     ----------
     name : str
         Host name.
-    organization : str
-        Organizations behind its addresses, or an empty string if they were not looked up.
+    network : str
+        ASes and organizations behind its addresses, or an empty string if they were not looked
+        up.
     requests : int
         Requests that got a response.
     failed : int
@@ -250,13 +253,32 @@ class HostRow:
     """
 
     name: str
-    organization: str
+    network: str
     requests: int
     failed: int
     transfer_bytes: int
     protocol: str
     issuer: str
     check: str
+
+
+@dataclass(frozen=True)
+class LookupRow:
+    """A host without a server address, and what Hartography's own lookups say about it.
+
+    Attributes
+    ----------
+    host : str
+        Host name.
+    dns : str
+        ASes and organizations of the addresses that DNS gave, or an empty string.
+    tls_probe : str
+        The same for the address that Hartography's own TLS handshake used.
+    """
+
+    host: str
+    dns: str
+    tls_probe: str
 
 
 @dataclass(frozen=True)
@@ -478,6 +500,9 @@ class Report:
         The page's host, then the ones with the most bytes.
     omitted_byte_share : float or None
         Fraction of the bytes that the omitted hosts served.
+    lookups : Shown of LookupRow or None
+        The hosts without a server address, or ``None`` if ASes were not looked up or the
+        summary is older than this field.
     dns : DnsSection or None
         DNS, or ``None`` if it was not looked up.
     tls : TlsSection or None
@@ -513,6 +538,7 @@ class Report:
     protocols: tuple[ProtocolRow, ...]
     hosts: Shown[HostRow]
     omitted_byte_share: float | None
+    lookups: Shown[LookupRow] | None
     dns: DnsSection | None
     tls: TlsSection | None
     walk: WalkSection | None
@@ -568,7 +594,8 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
     ----------
     summary : dict
         A summary with a supported ``schema``, as written by
-        :func:`hartography.summary.write_summary`. One of schema 1 has no ``walk``.
+        :func:`hartography.summary.write_summary`. One of schema 1 has no ``walk``, and one
+        before schema 3 has no ``lookup_addresses``.
     source : str
         File name of the summary, which the report points to for what it leaves out.
 
@@ -579,7 +606,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
     """
     url, url_cut = display_url(summary["url"])
     final_url, final_url_cut = display_url(summary["final_url"])
-    walk = summary["walk"] if summary["schema"] >= SCHEMA_VERSION else None
+    walk = summary["walk"] if summary["schema"] >= WALK_SCHEMA else None
     status = summary["page_status"]
     error_page = status is not None and status >= FIRST_ERROR_STATUS
     page_host = urlsplit(summary["final_url"]).hostname
@@ -624,6 +651,11 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         protocols=_protocols(hosts),
         hosts=_show((_host_row(host) for host in hosts), MAX_HOSTS),
         omitted_byte_share=_byte_share(hosts[MAX_HOSTS:], hosts),
+        lookups=(
+            _show((_lookup_row(host) for host in hosts if not host["server_ips"]), MAX_ROWS)
+            if routing and summary["schema"] >= LOOKUPS_SCHEMA
+            else None
+        ),
         dns=_dns_section(hosts, dns) if dns else None,
         tls=_tls_section(hosts) if summary["tls_probes"] else None,
         walk=_walk_section(walk) if walk else None,
@@ -889,7 +921,8 @@ def _organization_rows(records: list[dict[str, Any]] | None) -> list[ShareRow] |
     -------
     list of ShareRow or None
         The rows, or ``None`` if organizations were not looked up. Organizations that share a
-        name but not an AS2Org identifier show the identifier too.
+        name but not an AS2Org identifier show the identifier too. An AS without an organization
+        is named by its number.
     """
     if records is None:
         return None
@@ -898,6 +931,10 @@ def _organization_rows(records: list[dict[str, Any]] | None) -> list[ShareRow] |
     rows = []
     for record in records:
         organizations = record["organizations"]
+        if record["attribution"] == Attribution.UNKNOWN_ORGANIZATION:
+            label = unnamed_label(system["asn"] for system in record["ases"])
+            rows.append(_row(record, label, "", identified=True))
+            continue
         if not organizations:
             reason = ORGANIZATION_REASONS[record["attribution"]]
             rows.append(_row(record, "Unknown", reason, identified=False))
@@ -963,16 +1000,17 @@ def _control_rows(records: list[dict[str, Any]] | None) -> list[ShareRow] | None
         return None
     rows = []
     for record in records:
-        if record["unknown_reason"]:
-            reason = CONTROL_REASONS[record["unknown_reason"]]
-            rows.append(_row(record, "Unknown", reason, identified=False))
-            continue
-        name = CONTROL_NAMES[record["control"]]
-        label = f"{name} ({record['state']})" if record["state"] else name
         networks = dict.fromkeys(
             system["name"] or f"AS{system['asn']}" for system in record["ases"]
         )
         detail = _first(list(networks), limit=2)
+        if record["unknown_reason"]:
+            reason = CONTROL_REASONS[record["unknown_reason"]]
+            reason = f"{reason} ({detail})" if detail else reason
+            rows.append(_row(record, "Unknown", reason, identified=False))
+            continue
+        name = CONTROL_NAMES[record["control"]]
+        label = f"{name} ({record['state']})" if record["state"] else name
         rows.append(_row(record, label, detail, identified=True))
     return rows
 
@@ -1092,8 +1130,9 @@ def _headline(
     Returns
     -------
     Headline
-        The organization with the most bytes. If more bytes are unattributed than any
-        organization served, the sentence says that first.
+        The organization, or the AS without one, with the most bytes. If more bytes are
+        unattributed than any of them served, the sentence says that first. Without bytes, it
+        names who answered the most requests.
     """
     total = sum(host["transfer_bytes"] for host in hosts)
     requests = sum(host["requests"] for host in hosts)
@@ -1106,16 +1145,20 @@ def _headline(
         servers = f"the servers of {page}"
     if rows is None:
         return Headline("", f"This capture does not say who served the {page}.", "")
-    if not total:
-        return Headline("", f"Chromium received no bytes for the {page}.", "")
     known = _ranked(row for row in rows if row.identified)
+    if not total:
+        detail = (
+            f"{known[0].name} answered {known[0].requests:,} of {count(requests, 'request')}."
+            if known
+            else ""
+        )
+        return Headline("", f"Chromium received no bytes for the {page}.", detail)
     unknown = sum(row.transfer_bytes for row in rows if not row.identified)
     if not known or unknown > known[0].transfer_bytes:
         detail = (
-            f"The largest known organization, {known[0].name}, served "
-            f"{percent(known[0].byte_share)}."
+            f"The largest known network, {known[0].name}, served {percent(known[0].byte_share)}."
             if known
-            else f"The data names no organization for any of {servers}."
+            else f"The data names no AS for any of {servers}."
         )
         share = percent(unknown / total)
         return Headline("", f"It is not known who served {share} of {everything}.", detail)
@@ -1151,8 +1194,8 @@ def _facts(
     Returns
     -------
     tuple of Fact
-        The counts, and the share of the three organizations with the most bytes. ``Pages``
-        comes first, and only for a walk.
+        The counts, and the share of the three organizations with the most bytes, where an AS
+        without an organization counts as one. ``Pages`` comes first, and only for a walk.
     """
     facts = [Fact("Pages", f"{len(walk['pages']):,}")] if walk else []
     facts += [
@@ -1327,15 +1370,12 @@ def _host_row(host: dict[str, Any]) -> HostRow:
         The row.
     """
     addresses = host["addresses"]
-    names = [
-        " / ".join(item["name"] for item in address["organizations"]) or "unknown"
-        for address in addresses or ()
-    ]
+    networks = _networks(addresses or ())
     if addresses == [] and host["requests"]:
-        names = ["unknown"]
+        networks = "unknown"
     return HostRow(
         name=host["host"],
-        organization=_first(list(dict.fromkeys(names))),
+        network=networks,
         requests=host["requests"],
         failed=host["failed_requests"],
         transfer_bytes=host["transfer_bytes"],
@@ -1343,6 +1383,52 @@ def _host_row(host: dict[str, Any]) -> HostRow:
         issuer=(host["tls"] or {}).get("issuer") or "",
         check=_first(list(dict.fromkeys(_probe_result(item) for item in host["tls_probes"] or ()))),
     )
+
+
+def _lookup_row(host: dict[str, Any]) -> LookupRow:
+    """Return what Hartography's own lookups say about one host.
+
+    Parameters
+    ----------
+    host : dict
+        A host of the summary.
+
+    Returns
+    -------
+    LookupRow
+        The row. It names no resolver and no address.
+    """
+    dns, tls_probe = (
+        _networks(address for address in host["lookup_addresses"] if source in address["sources"])
+        for source in (LookupSource.DNS, LookupSource.TLS_PROBE)
+    )
+    return LookupRow(host["host"], dns, tls_probe)
+
+
+def _networks(addresses: Iterable[dict[str, Any]]) -> str:
+    """Name the ASes and organizations of some addresses.
+
+    Parameters
+    ----------
+    addresses : Iterable of dict
+        Origins of addresses, as in the summary.
+
+    Returns
+    -------
+    str
+        The first distinct one, such as ``"AS64496 Example CDN, Inc."``, and how many more there
+        are. ``"unknown"`` stands for an address that no prefix covers.
+    """
+    names = []
+    for address in addresses:
+        if address["asns_without_organization"]:
+            names.append(unnamed_label(system["asn"] for system in address["ases"]))
+        elif address["origins"] is None:
+            names.append("unknown")
+        else:
+            organizations = " / ".join(item["name"] for item in address["organizations"])
+            names.append(f"AS{address['origins']} {organizations}")
+    return _first(list(dict.fromkeys(names)))
 
 
 def _byte_share(part: list[dict[str, Any]], hosts: list[dict[str, Any]]) -> float | None:

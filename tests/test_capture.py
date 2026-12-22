@@ -1,7 +1,9 @@
 import json
 import logging
 import socket
+import struct
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,14 +19,17 @@ from sites import (
     SESSION_TOKEN,
     WALK_COOKIE,
     WALK_SITE,
+    EmptyErrorHandler,
+    LocalServer,
     Page,
     SessionHandler,
     serve,
+    serve_connections,
     serve_pages,
 )
 
 from hartography.capture import CaptureError, CaptureResult, capture, normalize_url
-from hartography.har import load_har, summarize
+from hartography.har import load_har, server_ip, summarize
 from hartography.walk import LinkSkip, NotVisited, RobotsOutcome, StopReason
 
 
@@ -155,14 +160,95 @@ def test_capture_reports_no_status_for_a_document_without_a_response(tmp_path: P
 
 
 @pytest.mark.behaviour
-def test_capture_fails_on_an_error_without_a_body(tmp_path: Path) -> None:
+@pytest.mark.parametrize("path", ["", "moved"])
+def test_an_error_without_a_body_keeps_its_status_and_its_server(tmp_path: Path, path: str) -> None:
     har_path = tmp_path / "page.har"
-    with (
-        serve_pages({"/": Page(403)}) as url,
-        pytest.raises(CaptureError, match="ERR_HTTP_RESPONSE_CODE_FAILURE"),
-    ):
-        capture(url, har_path, settle=0)
-    assert not har_path.exists()
+    with serve_pages({"/": Page(503), "/moved": Page(302, location="/")}) as url:
+        result = capture(f"{url}{path}", har_path, settle=0)
+    assert (result.final_url, result.page_status) == (url, 503)
+    entries = load_har(har_path)["log"]["entries"]
+    assert [entry["response"]["status"] for entry in entries][-1] == 503
+    assert {server_ip(entry) for entry in entries} == {"127.0.0.1"}
+
+
+def _cut(connection: socket.socket, _: LocalServer) -> None:
+    connection.recv(4096)
+    connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\ncut")
+
+
+def _reset(connection: socket.socket, _: LocalServer) -> None:
+    connection.recv(4096)
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+
+@pytest.mark.behaviour
+def test_only_a_server_that_answered_gets_an_address(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    with serve_connections(_cut) as cut, serve_connections(_reset) as reset:
+        images = {
+            "cut": f"http://127.0.0.1:{cut.port}/",
+            "reset": f"http://127.0.0.1:{reset.port}/",
+            "tls": f"https://127.0.0.1:{reset.port}/",
+            "blocked": "http://127.0.0.1:1/",
+            "unresolved": "http://nowhere.invalid/",
+        }
+        body = "".join(f'<img src="{image}">' for image in images.values())
+        with serve_pages({"/": Page(503, body + '<img src="/missing">')}) as url:
+            result = capture(url, har_path, settle=0.5)
+    assert result.page_status == 503
+    found = {
+        entry["request"]["url"]: (entry["response"]["status"], server_ip(entry))
+        for entry in load_har(har_path)["log"]["entries"]
+    }
+    assert found == {
+        url: (503, "127.0.0.1"),
+        f"{url}missing": (404, "127.0.0.1"),
+        images["cut"]: (200, "127.0.0.1"),
+        **{images[name]: (-1, None) for name in ("reset", "tls", "blocked", "unresolved")},
+    }
+
+
+@pytest.mark.behaviour
+def test_a_response_still_open_at_the_end_keeps_its_own_server(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    released = threading.Event()
+
+    def stall_once(connection: socket.socket, server: LocalServer) -> None:
+        connection.recv(4096)
+        origin = b"Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n"
+        head = b"HTTP/1.1 200 OK\r\nConnection: close\r\n" + origin
+        connection.sendall(head + b"Content-Length: 4\r\n\r\n")
+        if server.connections == 1:
+            connection.sendall(b"done")
+        else:
+            released.wait(10)
+
+    with serve_connections(stall_once) as server:
+        target = f"http://127.0.0.1:{server.port}/"
+        script = f"fetch('{target}').then(r => r.text()).then(() => fetch('{target}'))"
+        with serve_pages({"/": Page(200, f"<script>{script}</script>")}) as url:
+            capture(url, har_path, settle=1)
+        released.set()
+    entries = [
+        entry for entry in load_har(har_path)["log"]["entries"] if entry["request"]["url"] == target
+    ]
+    assert [(entry["response"]["_transferSize"] > 0, server_ip(entry)) for entry in entries] == [
+        (True, "127.0.0.1"),
+        (False, "127.0.0.1"),
+    ]
+
+
+@pytest.mark.behaviour
+def test_an_https_error_without_a_body_keeps_its_tls_details(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    root = tmp_path / "site"
+    root.mkdir()
+    with serve(root, tls=True, handler_class=EmptyErrorHandler) as url:
+        capture(url, har_path, settle=0, ignore_https_errors=True)
+    (host,) = summarize(load_har(har_path)["log"]["entries"])
+    assert host.server_ips == ("127.0.0.1",)
+    assert host.tls is not None
+    assert (host.tls.subject, host.tls.issuer) == (LEAF_NAME, CA_NAME)
 
 
 @pytest.mark.behaviour
@@ -426,12 +512,12 @@ def test_a_walk_visits_each_page_of_the_site_once_breadth_first(tmp_path: Path) 
         ("a", 1, 200),
         ("b", 1, 200),
         ("broken", 1, 404),
-        ("empty-error", 1, None),
+        ("empty-error", 1, 500),
         ("c?token=walk-secret", 1, 200),
         ("a/deep", 2, 200),
         ("b/loop", 2, 200),
     ]
-    assert walk.pages[4].error == "ERR_HTTP_RESPONSE_CODE_FAILURE"
+    assert {page.error for page in walk.pages} == {None}
     assert walk.pages[0].links == 13
     assert walk.stopped_by is StopReason.DEPTH
     assert walk.not_visited == {NotVisited.DEPTH: 1}

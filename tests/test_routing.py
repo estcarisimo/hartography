@@ -146,7 +146,7 @@ def test_shares_match_a_hand_count_for_a_host_in_two_ases(routing: RoutingData) 
     ]
 
 
-def _expected_bucket(address: str | None) -> tuple[str, frozenset[str]]:
+def _expected_bucket(address: str | None) -> tuple[str, frozenset[str | int]]:
     if address is None:
         return "no_address", frozenset()
     parsed = ipaddress.ip_address(address)
@@ -160,7 +160,7 @@ def _expected_bucket(address: str | None) -> tuple[str, frozenset[str]]:
     origins = max(covering)[1].replace(",", "_").split("_")
     owners = {MEMBERS[int(asn)][0] for asn in origins}
     if any(ORGANIZATIONS[owner][0] is None for owner in owners):
-        return "unknown_organization", frozenset()
+        return "unknown_organization", frozenset(int(asn) for asn in origins)
     return (
         "organization" if len(owners) == 1 else "multiple_organizations",
         frozenset(owners),
@@ -179,8 +179,8 @@ def test_shares_match_a_linear_scan_with_exact_fractions(routing: RoutingData, s
         sample.append(
             (generator.choice([address, address, address, None]), generator.randrange(1, 10**6))
         )
-    requests: dict[tuple[str, frozenset[str]], int] = defaultdict(int)
-    sizes: dict[tuple[str, frozenset[str]], int] = defaultdict(int)
+    requests: dict[tuple[str, frozenset[str | int]], int] = defaultdict(int)
+    sizes: dict[tuple[str, frozenset[str | int]], int] = defaultdict(int)
     for ip, size in sample:
         requests[_expected_bucket(ip)] += 1
         sizes[_expected_bucket(ip)] += size
@@ -190,7 +190,11 @@ def test_shares_match_a_linear_scan_with_exact_fractions(routing: RoutingData, s
     found = {
         (
             share.attribution.value,
-            frozenset(organization.org_id for organization in share.organizations),
+            frozenset[str | int](
+                (system.asn for system in share.ases)
+                if share.attribution is Attribution.UNKNOWN_ORGANIZATION
+                else (organization.org_id for organization in share.organizations)
+            ),
         ): share
         for share in shares
     }
@@ -203,6 +207,24 @@ def test_shares_match_a_linear_scan_with_exact_fractions(routing: RoutingData, s
             float(Fraction(sizes[key], sum(size for _, size in sample)))
         )
     assert sum(share.byte_share or 0 for share in shares) == pytest.approx(1)
+
+
+@pytest.mark.behaviour
+def test_ases_without_an_organization_do_not_share_a_row(routing: RoutingData) -> None:
+    report = routing.report(
+        [
+            entry("https://a.example.test/", "203.0.113.130", 70),
+            entry("https://b.example.test/", "203.0.113.200", 30),
+            entry("https://b.example.test/x", "203.0.113.201", 20),
+        ]
+    )
+    assert [
+        (share.attribution, [system.asn for system in share.ases], share.transfer_bytes)
+        for share in report.shares
+    ] == [
+        (Attribution.UNKNOWN_ORGANIZATION, [64501], 70),
+        (Attribution.UNKNOWN_ORGANIZATION, [64496, 64501], 50),
+    ]
 
 
 @pytest.mark.behaviour
