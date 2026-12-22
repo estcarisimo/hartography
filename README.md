@@ -12,16 +12,21 @@ for understanding the infrastructure behind a web page.
 The methodology builds on those two papers; the code is a rewrite. The numbers published in the
 papers came from the original tools, not from this package.
 
+<!-- site: badges start -->
+[![PyPI](https://img.shields.io/pypi/v/hartography.svg)](https://pypi.org/project/hartography/)
+[![Docs](https://img.shields.io/badge/docs-estcarisimo.github.io%2Fhartography-blue.svg)](https://estcarisimo.github.io/hartography/)
 [![CI](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml/badge.svg)](https://github.com/estcarisimo/hartography/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Playwright 1.66](https://img.shields.io/badge/playwright-1.66-2EAD33.svg)](https://playwright.dev/python/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/estcarisimo/hartography/blob/main/LICENSE)
+<!-- site: badges end -->
 
 > **Status: alpha (0.1.0).** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
 > HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md).
 
 The [documentation site](https://estcarisimo.github.io/hartography/) has every page of `docs/`.
+Its [`llms.txt`](https://estcarisimo.github.io/hartography/llms.txt) is the index for AI agents.
 
 ## ✨ Features
 
@@ -112,16 +117,16 @@ add `--force`.
 
 | Document | Contents |
 | --- | --- |
-| [Commands and options](docs/options.md) | Every option with its default, examples and exit codes |
-| [Walking internal pages](docs/walk.md) | `--depth`: which links are followed, `robots.txt`, the pace and how the numbers add up |
+| [Commands, options and exit codes](docs/options.md) | Every option with its default, examples and exit codes |
+| [Walking internal pages and robots.txt](docs/walk.md) | `--depth`: which links are followed, `robots.txt`, the pace and how the numbers add up |
 | [AS numbers and organizations](docs/attribution.md) | How requests are attributed, and the CAIDA snapshots |
-| [Providers and control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
-| [DNS lookups](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |
-| [TLS probes](docs/tls.md) | The extra handshakes, the `PROBE` column and the trust store |
-| [The report](docs/report.md) | What the HTML and the PDF show, and what to check before sharing them |
-| [Output files](docs/output.md) | What the HAR and the summary hold |
-| [Chromium sandbox](docs/chromium-sandbox.md) | What the sandbox needs in Docker and on Ubuntu |
-| [Container image](docs/container.md) | Tags, pinning by digest, the seccomp profile and what CI checks |
+| [CDN, cloud provider and network control](docs/providers-and-control.md) | CDN and cloud rules, control categories and their limits |
+| [DNS lookups and resolvers](docs/dns.md) | Resolvers, the DNS table, outcomes and limits |
+| [TLS probes and certificates](docs/tls.md) | The extra handshakes, the `PROBE` column and the trust store |
+| [HTML and PDF report](docs/report.md) | What the HTML and the PDF show, and what to check before sharing them |
+| [Output files: HAR and summary JSON](docs/output.md) | What the HAR and the summary hold |
+| [Chromium sandbox, seccomp and AppArmor](docs/chromium-sandbox.md) | What the sandbox needs in Docker and on Ubuntu |
+| [Docker container image](docs/container.md) | Tags, pinning by digest, the seccomp profile and what CI checks |
 
 ### 🐳 Docker Usage
 

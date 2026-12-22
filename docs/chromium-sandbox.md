@@ -1,4 +1,4 @@
-# Chromium sandbox
+# Chromium sandbox, seccomp and AppArmor
 
 Hartography always starts Chromium with its sandbox on, and there is no option to turn it off. If
 the sandbox cannot start, the capture fails instead of running without it. The sandbox needs a

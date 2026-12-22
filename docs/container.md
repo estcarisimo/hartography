@@ -1,4 +1,4 @@
-# Container image
+# Docker container image
 
 The publish workflow, [`.github/workflows/publish.yml`](https://github.com/estcarisimo/hartography/blob/main/.github/workflows/publish.yml), pushes
 the image to `ghcr.io/estcarisimo/hartography`. Each push holds one manifest for `linux/amd64` and

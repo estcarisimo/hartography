@@ -4,10 +4,17 @@ site_url: https://estcarisimo.github.io/hartography/
 repo_url: https://github.com/estcarisimo/hartography
 repo_name: estcarisimo/hartography
 edit_uri: edit/main/docs/
-copyright: MIT License. Esteban Carisimo and contributors.
+copyright: >
+  MIT License. Esteban Carisimo and contributors.
+  <a href="https://estcarisimo.github.io/hartography/llms.txt">llms.txt</a> for AI agents.
+
+hooks:
+  - mkdocs_hooks.py
 
 theme:
   name: material
+  custom_dir: overrides
+  font: false
   features:
     - content.code.copy
     - navigation.sections
@@ -29,24 +36,24 @@ nav:
   - Home: index.md
   - Install and first capture: install.md
   - Using Hartography:
-      - Commands and options: options.md
-      - Output files: output.md
-      - The report: report.md
-      - Walking internal pages: walk.md
+      - Commands, options and exit codes: options.md
+      - "Output files: HAR and summary JSON": output.md
+      - HTML and PDF report: report.md
+      - Walking internal pages and robots.txt: walk.md
   - How it decides:
       - AS numbers and organizations: attribution.md
-      - Providers and control: providers-and-control.md
-      - DNS lookups: dns.md
-      - TLS probes: tls.md
+      - CDN, cloud provider and network control: providers-and-control.md
+      - DNS lookups and resolvers: dns.md
+      - TLS probes and certificates: tls.md
   - Running it:
-      - Container image: container.md
-      - Chromium sandbox: chromium-sandbox.md
+      - Docker container image: container.md
+      - Chromium sandbox, seccomp and AppArmor: chromium-sandbox.md
   - Project:
       - Changelog: changelog.md
       - How to cite: citing.md
       - Contributing: contributing.md
-      - Security: security.md
-      - Releasing: releasing.md
+      - Security policy: security.md
+      - Releasing to PyPI and GHCR: releasing.md
 
 validation:
   omitted_files: warn
@@ -77,24 +84,24 @@ plugins:
       full_output: llms-full.txt
       sections:
         Start:
-          - index.md: What Hartography does and an example capture
-          - install.md: Install from a clone or use the container image, then capture a page
+          - index.md: What Hartography does, its features, an example capture of a website, and how to cite the tool and its papers
+          - install.md: How to install Hartography from PyPI with uv or pipx, or with Docker, and how to capture a first page
         Using Hartography:
-          - options.md: Every command and option, with defaults and exit codes
-          - output.md: What the HAR and the summary JSON hold
-          - report.md: What the HTML and PDF report show
-          - walk.md: capture --depth, robots.txt and the limits of a walk
+          - options.md: Every command and option of the hartography command line, with defaults, examples and exit codes
+          - output.md: What the sanitized HAR and the summary JSON of a capture hold, and what is removed before they are saved
+          - report.md: What the one-page HTML and PDF report of a capture shows, what it leaves out, and what to check before sharing it
+          - walk.md: How capture --depth follows internal links, honors robots.txt, paces its requests and stops, and how the numbers add up
         How it decides:
-          - attribution.md: How requests are attributed to AS numbers and organizations
-          - providers-and-control.md: CDN and cloud rules and control categories
-          - dns.md: Resolvers, the DNS table and its outcomes
-          - tls.md: Hartography's own TLS handshakes and the trust store
+          - attribution.md: How each request is matched to an AS number and an organization with CAIDA data, and when the answer is unknown
+          - providers-and-control.md: How Hartography decides which CDN or cloud served a request, and whether a state, global or local network is behind it
+          - dns.md: Which DNS resolvers Hartography asks, how to read its DNS table, and what each lookup outcome means
+          - tls.md: How Hartography checks each HTTPS server's certificate and TLS versions with its own handshakes, and which trust store it uses
         Running it:
-          - container.md: Image tags, digests, the seccomp profile and CI checks
-          - chromium-sandbox.md: What Chromium's sandbox needs in Docker and on Ubuntu
+          - container.md: Which tags the Docker image has, how to pin it by digest, where its seccomp profile is, and what CI checks
+          - chromium-sandbox.md: How to let Chromium's sandbox start in Docker with a seccomp profile and on Ubuntu with an AppArmor profile
         Project:
-          - changelog.md: Release history
-          - citing.md: How to cite Hartography and its papers
-          - contributing.md: Development setup and pull requests
-          - security.md: Reporting a vulnerability
-          - releasing.md: How a maintainer cuts a release
+          - changelog.md: What changed in each Hartography release, and what is not released yet
+          - citing.md: How to cite Hartography and its IMC 2024 and PAM 2026 papers, with the CITATION.cff file
+          - contributing.md: How to set up a development clone, run the tests and the checks of CI, and open a pull request
+          - security.md: How to report a vulnerability in Hartography, which versions get fixes, and what the tool does on your machine
+          - releasing.md: How a maintainer releases a version to PyPI and GHCR, and what to do when a release run fails

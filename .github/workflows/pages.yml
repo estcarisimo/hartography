@@ -28,8 +28,7 @@ jobs:
       - name: Build the site
         run: |
           uv run --locked --only-group docs mkdocs build --strict
-          test -s site/llms.txt
-          test -s site/llms-full.txt
+          .github/scripts/check_site.py site
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/

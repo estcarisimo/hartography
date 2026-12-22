@@ -1,4 +1,4 @@
-# Walking internal pages
+# Walking internal pages and robots.txt
 
 By default `hartography capture` loads one page. With `--depth N` it also loads the pages that the
 page links to, and the pages those pages link to, up to `N` links away. The tables, the summary

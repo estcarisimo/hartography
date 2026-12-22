@@ -1,4 +1,4 @@
-# The report
+# HTML and PDF report
 
 The report is one page that says where a website is hosted. It is written twice: as an HTML file that
 works on its own, and as a PDF on A4 paper.

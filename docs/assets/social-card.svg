@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" font-family="DejaVu Sans, Verdana, sans-serif">
+  <title>Hartography finds where a website is hosted</title>
+  <rect width="1200" height="630" fill="#1f2a5c"/>
+  <text x="80" y="150" font-size="76" font-weight="bold" fill="#ffffff">Hartography</text>
+  <text x="80" y="212" font-size="36" fill="#c9d2ff">Find where a website is hosted</text>
+  <g stroke="#8fa2ff" stroke-width="4" fill="none">
+    <path d="M400 390 C500 390 500 300 600 300"/>
+    <path d="M400 390 H600"/>
+    <path d="M400 390 C500 390 500 480 600 480"/>
+  </g>
+  <g fill="#2e3d82" stroke="#8fa2ff" stroke-width="3">
+    <rect x="80" y="345" width="320" height="90" rx="14"/>
+    <rect x="600" y="265" width="520" height="70" rx="14"/>
+    <rect x="600" y="355" width="520" height="70" rx="14"/>
+    <rect x="600" y="445" width="520" height="70" rx="14"/>
+  </g>
+  <g fill="#ffffff" font-size="30">
+    <text x="240" y="401" text-anchor="middle">example.com</text>
+    <text x="630" y="311">AS64500  Example CDN</text>
+    <text x="630" y="401">AS64501  Example Cloud</text>
+    <text x="630" y="491">AS64502  Example ISP</text>
+  </g>
+  <text x="80" y="585" font-size="26" fill="#c9d2ff">HAR capture, AS and organization, CDN or cloud, DNS, TLS</text>
+</svg>

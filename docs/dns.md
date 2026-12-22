@@ -1,4 +1,4 @@
-# DNS lookups
+# DNS lookups and resolvers
 
 After the page has loaded, every host name in the HAR is looked up through four resolvers: the
 system's (the first nameserver in `/etc/resolv.conf`; the others are its fallbacks and are not

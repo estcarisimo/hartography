@@ -1,4 +1,4 @@
-# Commands and options
+# Commands, options and exit codes
 
 These commands run `hartography` as PyPI installs it. In a clone, put `uv run` in front of them.
 
