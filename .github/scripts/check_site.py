@@ -22,7 +22,7 @@ METADATA = (
     "twitter:image",
 )
 LINKS_THAT_LOAD_NOTHING = {"canonical", "describedby", "next", "prev"}
-CSS_LOAD = re.compile(r"""(?:url\(\s*|@import\s+(?!url\())["']?([^"')\s]+)""", re.IGNORECASE)
+CSS_LOAD = re.compile(r"""(?:url\(\s*|@import\s*(?!\s|url\())["']?([^"')\s]+)""", re.IGNORECASE)
 SCRIPT_URL = re.compile(r"""["'`]((?:https?:)?//[^"'`\s]+)""")
 
 

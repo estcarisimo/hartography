@@ -65,6 +65,7 @@ def test_a_page_that_loads_no_other_host_passes(site: Path, html: str) -> None:
         '<img srcset="a.png 1x, https://example.com/a.png 2x">',
         '<p style="background: url(https://example.com/a.png)">',
         "<style>@import 'https://example.com/a.css';</style>",
+        "<style>@import'https://example.com/a.css';</style>",
         "<style>@import url('https://example.com/a.css');</style>",
         '<style>@import url("https://example.com/a.css");</style>',
         "<style>@IMPORT URL(https://example.com/a.css);</style>",
@@ -99,6 +100,22 @@ def test_a_missing_or_empty_file_fails(site: Path, name: str) -> None:
     assert f"{name} is missing or empty" in check(site).stdout
     (site / name).unlink()
     assert f"{name} is missing or empty" in check(site).stdout
+
+
+@pytest.mark.behaviour
+def test_a_robots_txt_without_the_sitemap_fails(site: Path) -> None:
+    (site / "robots.txt").write_text("User-agent: *\nAllow: /\n")
+    result = check(site)
+    assert result.returncode == 1
+    assert "robots.txt does not name the sitemap" in result.stdout
+
+
+@pytest.mark.behaviour
+def test_a_site_without_a_home_page_fails(site: Path) -> None:
+    (site / "index.html").unlink()
+    result = check(site)
+    assert result.returncode == 1
+    assert "the site has no home page" in result.stdout
 
 
 @pytest.mark.behaviour
