@@ -620,8 +620,8 @@ def format_lookups(
     -------
     str
         A line that says what the table is, and columns HOST, AS BY DNS and AS BY TLS PROBE,
-        separated by two spaces. Empty if there is no such host, or no
-        lookup gave an address for it.
+        separated by two spaces. Addresses that no prefix covers come last in a cell. Empty if
+        there is no such host, or no lookup gave an address for it.
     """
     rows = [
         (
@@ -631,7 +631,9 @@ def format_lookups(
                     tuple(
                         dict.fromkeys(
                             _origin_label(address.origin)
-                            for address in lookups[host.host]
+                            for address in sorted(
+                                lookups[host.host], key=lambda item: item.origin.origins is None
+                            )
                             if source in address.sources
                         )
                     )

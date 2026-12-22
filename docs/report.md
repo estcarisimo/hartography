@@ -42,7 +42,8 @@ the summary, or in `--output-dir`. Everything in the report comes from the
    disagree about the zone of a host, the most specific one counts.
 7. **Hosts without a server address**, if there are any: the ASes of the addresses that
    [Hartography's own lookups](attribution.md#where-the-address-comes-from) gave. They are not in the
-   shares.
+   shares. The report puts DNS and the TLS check in one column; the terminal and the summary keep
+   them apart.
 8. **TLS certificates**: how many are valid, which one expires first and what is wrong with the
    others.
 

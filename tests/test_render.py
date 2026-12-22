@@ -36,6 +36,16 @@ HOSTILE = (
     ),
 )
 DEAD = tuple(Server(f"dead{index}.example.test", None, (), failed=1) for index in range(5))
+NAMED = tuple(
+    Server(
+        f"telemetry{index}.examplemetrics.test",
+        None,
+        (),
+        failed=1,
+        answers=("203.0.113.20", "192.0.2.10"),
+    )
+    for index in range(5)
+)
 TAGS = frozenset(
     re.findall(
         r"\w+",
@@ -258,10 +268,14 @@ def test_no_width_needs_sideways_scrolling(
         ({"servers": (*ORDINARY, *DEAD), "page_status": 503}, 1),
         ({"servers": (*TYPICAL, *DEAD)}, 1),
         ({"servers": (*TYPICAL, *DEAD), "page_status": 503}, 1),
+        ({"servers": (*ORDINARY, *NAMED), "page_status": 503}, 1),
+        ({"servers": (*TYPICAL, *NAMED)}, 1),
+        ({"servers": (*TYPICAL, *NAMED), "page_status": 503}, 1),
         ({"routing": False, "dns": False, "tls": False}, 1),
         ({"servers": many_servers()}, 2),
         ({"walk": synthetic_walk(10)}, 1),
         ({"servers": TYPICAL, "walk": synthetic_walk(10)}, 1),
+        ({"servers": (*TYPICAL, *NAMED), "page_status": 503, "walk": synthetic_walk(10)}, 1),
         ({"routing": False, "dns": False, "tls": False, "walk": synthetic_walk(3)}, 1),
     ],
 )

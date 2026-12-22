@@ -87,6 +87,7 @@ class Server:
     host: str
     address: str | None
     sizes: Sequence[int] = (1000,)
+    answers: tuple[str, ...] = ("203.0.113.200",)
     failed: int = 0
     headers: Mapping[str, str] = field(default_factory=dict)
     protocol: str | None = "TLS 1.3"
@@ -396,7 +397,12 @@ def _dns_report(servers: Sequence[Server]) -> DnsReport:
     for server in servers:
         chain = (CnameRecord(server.host, server.cname, 60),) if server.cname else ()
         address = AddressLookup(
-            Outcome.ANSWER, chain, (server.address or "203.0.113.200",), 60, STARTED, None
+            Outcome.ANSWER,
+            chain,
+            (server.address,) if server.address else server.answers,
+            60,
+            STARTED,
+            None,
         )
         missing = AddressLookup(Outcome.NO_DATA, chain, (), None, STARTED, None)
         zone = ZoneLookup(

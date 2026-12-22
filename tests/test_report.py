@@ -538,16 +538,23 @@ def test_a_host_without_a_server_address_shows_what_the_lookups_found(tmp_path: 
     report = build_report(summary, SOURCE)
     assert report.lookups is not None
     assert report.lookups.items == (
-        LookupRow(
-            "dead.example.test",
-            "AS64496 Example CDN, Inc. +1 more",
-            "AS64496 Example CDN, Inc.",
-        ),
+        LookupRow("dead.example.test", "AS64496 Example CDN, Inc. +1 more"),
     )
     assert report.organizations is not None
     assert sum(row.requests for row in report.organizations) == 7
     summary["schema"] = 2
     assert build_report(summary, SOURCE).lookups is None
+
+
+@pytest.mark.behaviour
+def test_an_address_without_a_prefix_does_not_hide_an_as(tmp_path: Path) -> None:
+    blocked = Server(
+        "dead.example.test", None, (), failed=1, answers=("203.0.113.200", "192.0.2.10")
+    )
+    report = _report(tmp_path, (*ORDINARY[:1], blocked))
+    assert report.lookups is not None
+    (row,) = report.lookups.items
+    assert row.network == "AS64496 Example CDN, Inc. +1 more"
 
 
 @pytest.mark.behaviour

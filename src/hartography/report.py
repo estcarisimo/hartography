@@ -13,7 +13,6 @@ from hartography import __version__
 from hartography.as2org import UpdateCheck
 from hartography.control import Control, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, PUBLIC_RESOLVERS
-from hartography.lookups import LookupSource
 from hartography.providers import EvidenceKind, ProviderBasis
 from hartography.routing import Attribution
 from hartography.summary import KIND_NAMES, SCHEMA_VERSION, unnamed_label
@@ -271,15 +270,12 @@ class LookupRow:
     ----------
     host : str
         Host name.
-    dns : str
-        ASes and organizations of the addresses that DNS gave, or an empty string.
-    tls_probe : str
-        The same for the address that Hartography's own TLS handshake used.
+    network : str
+        ASes and organizations of the addresses that DNS and Hartography's own TLS handshakes gave.
     """
 
     host: str
-    dns: str
-    tls_probe: str
+    network: str
 
 
 @dataclass(frozen=True)
@@ -1417,11 +1413,7 @@ def _lookup_row(host: dict[str, Any]) -> LookupRow:
     LookupRow
         The row. It names no resolver and no address.
     """
-    dns, tls_probe = (
-        _networks(address for address in host["lookup_addresses"] if source in address["sources"])
-        for source in (LookupSource.DNS, LookupSource.TLS_PROBE)
-    )
-    return LookupRow(host["host"], dns, tls_probe)
+    return LookupRow(host["host"], _networks(host["lookup_addresses"]))
 
 
 def _networks(addresses: Iterable[dict[str, Any]]) -> str:
@@ -1436,10 +1428,10 @@ def _networks(addresses: Iterable[dict[str, Any]]) -> str:
     -------
     str
         The first distinct one, such as ``"AS64496 Example CDN, Inc."``, and how many more there
-        are. ``"unknown"`` stands for an address that no prefix covers.
+        are. ``"unknown"`` stands for an address that no prefix covers, and comes last.
     """
     names = []
-    for address in addresses:
+    for address in sorted(addresses, key=lambda item: item["origins"] is None):
         if address["asns_without_organization"]:
             names.append(unnamed_label(system["asn"] for system in address["ases"]))
         elif address["origins"] is None:
