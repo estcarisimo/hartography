@@ -16,13 +16,13 @@ echo "The image holds the seccomp profile of this commit"
 docker run --rm --network none --entrypoint cat "$image" \
   /usr/share/hartography/seccomp-chromium.json | cmp - "$profile"
 
-echo "The image holds no CAIDA data"
-caida=$(docker run --rm --network none --user 0:0 --entrypoint find "$image" / -xdev \
+echo "The image holds no CAIDA or Borges data"
+datasets=$(docker run --rm --network none --user 0:0 --entrypoint find "$image" / -xdev \
   \( -name '*.pfx2as*' -o -name '*as-org2info*' -o -name '*prefix2as*' \
-  -o -path /cache/\* \) -print)
-if [ -n "$caida" ]; then
-  echo "::error::the image holds CAIDA data:"
-  echo "$caida"
+  -o -name '*consolidated_groups*' -o -path /cache/\* \) -print)
+if [ -n "$datasets" ]; then
+  echo "::error::the image holds CAIDA or Borges data:"
+  echo "$datasets"
   exit 1
 fi
 

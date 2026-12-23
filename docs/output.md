@@ -28,9 +28,10 @@ details are kept. Hartography adds the server IP and the TLS details of a respon
 
 ## `<host>.summary.json`
 
-- **`schema`** is 3. Schema 1 had no `walk`. Schema 2 had no `lookup_addresses`, and its
-  `organizations` had one record for all the ASes without an organization. `hartography report` reads
-  all three.
+- **`schema`** is 4. Schema 1 had no `walk`. Schema 2 had no `lookup_addresses`, and its
+  `organizations` had one record for all the ASes without an organization. Schema 3 had no `source`,
+  `as_registration` or `other_names`, and its organizations always came from AS2Org.
+  `hartography report` reads all four.
 - **`page_status`** is the HTTP status of the page at `final_url`, after redirects. Statuses of
   subresources and iframes are only in the HAR. If it is 400 or higher, the rest of the summary
   describes the [error page](options.md#when-the-page-is-an-error) the server returned.
@@ -53,7 +54,11 @@ details are kept. Hartography adds the server IP and the TLS details of a respon
   response count as failed only. A 403 or a 500 is a response, so it does not count as failed.
 - **`organizations`** has the requests, bytes and shares (fractions from 0 to 1) per
   [organization](attribution.md). ASes without an organization have one record per set of origin ASes.
+  `other_names` has the names that Borges merged into an organization, and is empty with AS2Org.
 - **`routing`** has the snapshots used, with their dates and URLs, and `update_check`.
+  `as_to_organization` is the dataset that names the organizations, and its `source` is `as2org` or
+  `borges`. `as_registration` is the AS2Org release that gives AS names and registration countries.
+  With AS2Org, the two are the same release.
 - **`providers`** and **`control`** have the requests, bytes and shares per
   [provider and per control category](providers-and-control.md). Those of each host also have the
   evidence for the provider. `site_country` is the country that `local` refers to, and `rules`

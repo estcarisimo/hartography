@@ -1,19 +1,28 @@
-"""Synthetic CAIDA files for routing tests, so tests never reach the Internet.
+"""Synthetic CAIDA and Borges files for routing tests, so tests never reach the Internet.
 
-Nothing here comes from a real CAIDA file: CAIDA's terms do not grant redistribution. The formats
-follow CAIDA's own READMEs (``routeviews-prefix2as/README.txt`` and
-``as-organizations/README.txt``, read on 2026-12-16). Prefixes are the documentation ranges of
+Nothing here comes from a real file: CAIDA's terms do not grant redistribution, and Borges holds
+names from CAIDA and PeeringDB. The Borges files have the columns of its dataset card and the fields
+of Hugging Face's API, both read on 2026-12-22. The other formats follow CAIDA's
+own READMEs (``routeviews-prefix2as/README.txt`` and ``as-organizations/README.txt``, read on
+2026-12-16). Prefixes are the documentation ranges of
 RFC 5737 and RFC 3849, AS numbers those of RFC 5398, and the organizations are invented.
 """
 
 import gzip
+import hashlib
 import json
+from collections.abc import Mapping
 from datetime import date
+from io import BytesIO
 from pathlib import Path
+from typing import Any
 
+from arro3.core import DataType, Field, Schema
+from arro3.io import read_json, write_parquet
 from originet import Table
 
-from hartography.as2org import parse_release
+from hartography.as2org import OrgSource, parse_release
+from hartography.borges import DATASET, MAPPING_FILE, RUN_FILE, Snapshot, parse_index, parse_run
 from hartography.routing import RoutingData
 
 RELEASE_DAY = date(2026, 12, 1)
@@ -47,6 +56,18 @@ INCOMPLETE_MEMBERS = {
     64499: ("@del-64499", "LACNIC"),
     64500: ("EXHOST-TEST", "LACNIC"),
 }
+BORGES_DAY = date(2026, 12, 18)
+BORGES_REVISION = "0" * 40
+BORGES_GROUPS: tuple[tuple[list[str], list[str], str, list[int]], ...] = (
+    (
+        ["org_EXCDN-TEST", "org_EXHOST-TEST"],
+        ["Example CDN, Inc.", "Example Hosting S.A."],
+        "Example CDN, Inc.",
+        [64496, 64497, 64500],
+    ),
+    (["org_@family-1"], ["Organización de Ejemplo"], "Organización de Ejemplo", [64498]),
+    (["org_NEW-TEST"], ["Example New Ltd."], "Example New Ltd.", [64501]),
+)
 
 
 def as2org_release(members: dict[int, tuple[str, str]] = MEMBERS) -> bytes:
@@ -86,11 +107,85 @@ def write_pfx2as_cache(cache_dir: Path) -> None:
         index.write_text(f"# Format: 1\n# Fields: seqnum timestamp path\n1\t1797441479\t{name}\n")
 
 
-def synthetic_routing(directory: Path) -> RoutingData:
+def borges_mapping(
+    groups: tuple[tuple[list[str], list[str], str, list[int]], ...] = BORGES_GROUPS,
+) -> bytes:
+    """Return a Borges mapping in Parquet, with the columns of the real one that are read."""
+    strings, numbers = DataType.list(DataType.string()), DataType.list(DataType.int64())
+    schema = Schema(
+        [
+            Field("group_id", strings),
+            Field("group_name", strings),
+            Field("primary_name", DataType.string()),
+            Field("asns", numbers),
+        ]
+    )
+    rows = (json.dumps(dict(zip(schema.names, group, strict=True))) for group in groups)
+    buffer = BytesIO()
+    write_parquet(read_json(BytesIO("\n".join(rows).encode()), schema), buffer)
+    return buffer.getvalue()
+
+
+def borges_run(day: str = "2026-12-18") -> bytes:
+    """Return the file that dates a Borges run."""
+    return json.dumps({"generated_at": f"{day}T23:21:03.230127"}).encode()
+
+
+def borges_index(runs: Mapping[str, tuple[bytes, bytes]]) -> bytes:
+    """Describe an archive as Hugging Face's API does, from the two files of each folder."""
+    files: list[dict[str, Any]] = [{"rfilename": "README.md", "blobId": "1" * 40}]
+    for folder, (mapping, run) in runs.items():
+        blob = hashlib.sha1(b"blob %d\0" % len(run) + run).hexdigest()
+        digest = hashlib.sha256(mapping).hexdigest()
+        files += [
+            {"rfilename": f"{folder}/{MAPPING_FILE}", "blobId": "2", "lfs": {"sha256": digest}},
+            {"rfilename": f"{folder}/{RUN_FILE}", "blobId": blob},
+            {"rfilename": f"{folder}/organizations.parquet", "blobId": "3" * 40},
+        ]
+    return json.dumps({"sha": BORGES_REVISION, "siblings": files}).encode()
+
+
+def write_borges_archive(root: Path, runs: Mapping[str, tuple[bytes, bytes]]) -> None:
+    """Lay out an archive below ``root`` with the paths of Hugging Face."""
+    index = root / "api" / DATASET
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_bytes(borges_index(runs))
+    write_borges_runs(root / DATASET / "resolve" / BORGES_REVISION, runs)
+
+
+def write_borges_cache(cache: Path, runs: Mapping[str, tuple[bytes, bytes]]) -> None:
+    """Fill a cache with the list of runs and the files of each run."""
+    cache.mkdir(parents=True)
+    (cache / "index.json").write_bytes(borges_index(runs))
+    for snapshot in parse_index(borges_index(runs), "synthetic"):
+        mapping, run = runs[snapshot.folder]
+        for name, digest, data in (
+            (MAPPING_FILE, snapshot.mapping_digest, mapping),
+            (RUN_FILE, snapshot.run_digest, run),
+        ):
+            path = cache / snapshot.folder / digest / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data)
+
+
+def write_borges_runs(directory: Path, runs: Mapping[str, tuple[bytes, bytes]]) -> None:
+    """Write the two files of each run into its folder."""
+    for folder, (mapping, run) in runs.items():
+        (directory / folder).mkdir(parents=True, exist_ok=True)
+        (directory / folder / MAPPING_FILE).write_bytes(mapping)
+        (directory / folder / RUN_FILE).write_bytes(run)
+
+
+def synthetic_routing(directory: Path, org_source: OrgSource = OrgSource.AS2ORG) -> RoutingData:
     """Build routing data from the synthetic tables, reading them through originet."""
     table = Table.from_files(
         ipv4=write_pfx2as(directory / "v4.pfx2as.gz", PREFIXES_V4),
         ipv6=write_pfx2as(directory / "v6.pfx2as.gz", PREFIXES_V6),
     )
     release = parse_release(as2org_release(), RELEASE_DAY, source="synthetic")
-    return RoutingData(table, release)
+    if org_source is OrgSource.AS2ORG:
+        return RoutingData(table, release)
+    snapshot = Snapshot("2026-12", BORGES_REVISION, "", "")
+    return RoutingData(
+        table, release, organizations=parse_run(borges_mapping(), BORGES_DAY, snapshot)
+    )

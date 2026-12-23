@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hartography import __version__
-from hartography.as2org import UpdateCheck
+from hartography.as2org import OrgSource, UpdateCheck
 from hartography.control import Control, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, PUBLIC_RESOLVERS
 from hartography.providers import EvidenceKind, ProviderBasis
@@ -29,13 +29,15 @@ from hartography.walk import (
 SUMMARY_SUFFIX = ".summary.json"
 WALK_SCHEMA = 2
 LOOKUPS_SCHEMA = 3
-SCHEMAS = (1, WALK_SCHEMA, SCHEMA_VERSION)
+ORG_SOURCE_SCHEMA = 4
+SCHEMAS = (1, WALK_SCHEMA, LOOKUPS_SCHEMA, SCHEMA_VERSION)
 
 MAX_SHARES = 5
 MAX_HOSTS = 10
 MAX_ROWS = 5
 MAX_LOOKUPS = 3
 MAX_REASONS = 3
+MAX_OTHER_NAMES = 3
 LEADERS = 3
 
 MALFORMED = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
@@ -476,9 +478,9 @@ class Report:
     snapshots : tuple of str or None
         Datasets with their dates, or ``None`` if ASes were not looked up.
     stale_check : bool
-        Whether CAIDA could not be asked for newer data.
+        Whether newer data could not be looked for.
     incomplete_registries : tuple of str
-        Registries whose organizations are mostly missing from the data.
+        Registries whose organizations are mostly missing from AS2Org.
     site_country : str
         Country of the site and where it comes from, or an empty string.
     headline : Headline
@@ -487,6 +489,8 @@ class Report:
         A few numbers.
     organizations, providers, control : tuple of ShareRow or None
         Shares, always with a row for the unknown part, or ``None`` if they were not looked up.
+    borges : bool
+        Whether the organizations come from Borges instead of AS2Org.
     control_meanings : str
         What each control category on the page means.
     conflicts : Shown of Conflict or None
@@ -530,6 +534,7 @@ class Report:
     organizations: tuple[ShareRow, ...] | None
     providers: tuple[ShareRow, ...] | None
     control: tuple[ShareRow, ...] | None
+    borges: bool
     control_meanings: str
     conflicts: Shown[Conflict] | None
     protocols: tuple[ProtocolRow, ...]
@@ -591,8 +596,9 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
     ----------
     summary : dict
         A summary with a supported ``schema``, as written by
-        :func:`hartography.summary.write_summary`. One of schema 1 has no ``walk``, and one
-        before schema 3 has no ``lookup_addresses``.
+        :func:`hartography.summary.write_summary`. One of schema 1 has no ``walk``, one before
+        schema 3 has no ``lookup_addresses``, and one before schema 4 names organizations with
+        AS2Org only.
     source : str
         File name of the summary, which the report points to for what it leaves out.
 
@@ -615,6 +621,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         summary["organizations"], one_row_per_origin=summary["schema"] >= LOOKUPS_SCHEMA
     )
     routing = summary["routing"]
+    registration = _registration(summary) if routing else None
     dns = summary["dns"]
     return Report(
         site=urlsplit(summary["url"]).hostname or "",
@@ -631,7 +638,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         snapshots=_snapshots(summary) if routing else None,
         stale_check=bool(routing) and UpdateCheck.FAILED in routing["update_check"].values(),
         incomplete_registries=(
-            tuple(routing["as_to_organization"]["incomplete_registries"]) if routing else ()
+            tuple(registration["incomplete_registries"]) if registration else ()
         ),
         site_country=_site_country(summary["site_country"]),
         headline=_headline(
@@ -641,6 +648,7 @@ def build_report(summary: dict[str, Any], source: str) -> Report:
         organizations=_fold(organizations),
         providers=_fold(_provider_rows(summary["providers"])),
         control=_fold(_control_rows(summary["control"])),
+        borges=bool(routing) and _organization_source(summary) is OrgSource.BORGES,
         control_meanings=" ".join(
             meaning
             for control, meaning in CONTROL_MEANINGS.items()
@@ -836,6 +844,42 @@ def _resolver_names(dns: dict[str, Any]) -> tuple[str, ...]:
     )
 
 
+def _organization_source(summary: dict[str, Any]) -> OrgSource:
+    """Return the dataset that names the organizations.
+
+    Parameters
+    ----------
+    summary : dict
+        The summary, with routing data. Before schema 4 the dataset was always AS2Org.
+
+    Returns
+    -------
+    OrgSource
+        The dataset.
+    """
+    if summary["schema"] < ORG_SOURCE_SCHEMA:
+        return OrgSource.AS2ORG
+    return OrgSource(summary["routing"]["as_to_organization"]["source"])
+
+
+def _registration(summary: dict[str, Any]) -> dict[str, Any]:
+    """Return the AS2Org release that gives AS names and registration countries.
+
+    Parameters
+    ----------
+    summary : dict
+        The summary, with routing data.
+
+    Returns
+    -------
+    dict
+        The release's record. Before schema 4 it also named the organizations.
+    """
+    old = summary["schema"] < ORG_SOURCE_SCHEMA
+    record: dict[str, Any] = summary["routing"]["as_to_organization" if old else "as_registration"]
+    return record
+
+
 def _snapshots(summary: dict[str, Any]) -> tuple[str, ...]:
     """Return the datasets behind the attribution, with their dates.
 
@@ -847,15 +891,24 @@ def _snapshots(summary: dict[str, Any]) -> tuple[str, ...]:
     Returns
     -------
     tuple of str
-        CAIDA's datasets and Hartography's list of networks.
+        The datasets and Hartography's list of networks.
     """
     routing = summary["routing"]
     families = ", ".join(
         f"{snapshot['family']} {snapshot['date']}" for snapshot in routing["prefix_to_as"]
     )
+    as2org = f"CAIDA AS2Org {_registration(summary)['date']}"
+    names = (
+        (
+            f"organizations from Borges {routing['as_to_organization']['date']}",
+            f"AS names and countries from {as2org}",
+        )
+        if _organization_source(summary) is OrgSource.BORGES
+        else (as2org,)
+    )
     return (
         f"CAIDA prefix-to-AS {families}",
-        f"CAIDA AS2Org {routing['as_to_organization']['date']}",
+        *names,
         f"network list {summary['rules']['version']}",
     )
 
@@ -932,8 +985,8 @@ def _organization_rows(
     -------
     list of ShareRow or None
         The rows, or ``None`` if organizations were not looked up. Organizations that share a
-        name but not an AS2Org identifier show the identifier too. An AS without an organization
-        is named by its number.
+        name but not an identifier show the identifier too, and one that Borges made by merging
+        others shows their names. An AS without an organization is named by its number.
     """
     if records is None:
         return None
@@ -962,7 +1015,9 @@ def _organization_rows(
             dict.fromkeys(item["registration_country"] or "?" for item in organizations)
         )
         ases = _first([f"AS{system['asn']}" for system in record["ases"]], limit=2)
-        rows.append(_row(record, name, f"{ases}, {countries}", identified=True))
+        merged = [other for item in organizations for other in item.get("other_names", ())]
+        merges = f"; merges {_first(merged, MAX_OTHER_NAMES, separator='; ')}" if merged else ""
+        rows.append(_row(record, name, f"{ases}, {countries}{merges}", identified=True))
     return rows
 
 

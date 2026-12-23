@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Added
 
+- `capture --org-source borges` shares requests and bytes out by the organizations of Borges, which
+  merges the sibling ASes that AS2Org keeps apart and can also merge unrelated companies. The names
+  that it merged are shown on the terminal, in the summary and in the report. AS2Org is still the
+  default, and gives AS names, registration countries and control with either source.
 - The documentation site has a description, Open Graph and Twitter card tags on every page, JSON-LD
   about the software and its papers on the home page, a `robots.txt`, and a link to `llms.txt` in
   the footer.
@@ -20,6 +24,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   organization)`, in its own row. The report put it under `Unknown` and left the number out.
 - A response that was cut, aborted or still open when the capture ended keeps its server address and
   its TLS details. Playwright leaves both out of the HAR, so its AS read as unknown.
+- The terminal's tables spell out control and invisible characters in names, such as `\u0094`, as the
+  report does.
 - An HTTP error without a body, or a 401 that asks for a password, no longer fails the capture. Its
   status, server address and AS are reported. In a walk, `status` has its status and `error` is `null`.
 
@@ -31,9 +37,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ### Changed
 
-- The summary's `schema` is 3. `hartography report` still reads schemas 1 and 2.
+- The summary's `schema` is 4. Schema 3 added `lookup_addresses` to each host and gave every AS
+  without an organization its own record. Schema 4 says in `routing` which dataset named the
+  organizations (`source` in `as_to_organization`) and which AS2Org release gave AS names and
+  countries (`as_registration`), and organizations have `other_names`. `hartography report` still
+  reads schemas 1 to 3.
 - The report's table of hosts shows the AS next to the organization, and an unknown control lists its
   networks. The warning on an error page says that the site's normal page can use other networks.
+- Hartography depends on `arro3-core` and `arro3-io`, which read the Parquet files of Borges.
 - Pages of the documentation site have titles that name what they cover, such as "Chromium sandbox,
   seccomp and AppArmor". Their addresses are the same.
 - The documentation site no longer loads fonts from Google, badge images or data from GitHub's API.

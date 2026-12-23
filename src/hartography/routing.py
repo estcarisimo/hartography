@@ -17,10 +17,12 @@ from hartography.as2org import (
     INDEX_MAX_AGE_SECONDS,
     AsOrganizations,
     Organization,
+    OrgSource,
     RoutingDataError,
     UpdateCheck,
     load_as_organizations,
 )
+from hartography.borges import load_borges
 from hartography.har import answered, entry_bytes, server_ip
 
 logger = logging.getLogger(__name__)
@@ -65,7 +67,7 @@ class AddressOrigin:
     organizations : tuple of Organization
         Distinct known organizations of ``ases``, in the same order.
     asns_without_organization : tuple of int
-        AS numbers in ``ases`` for which AS2Org has no named organization.
+        AS numbers in ``ases`` for which the chosen dataset has no named organization.
     """
 
     address: str
@@ -131,7 +133,8 @@ class RoutingReport:
     shares : list of OrganizationShare
         Requests and bytes per organization, the most bytes first.
     as_organizations : Mapping of int to Organization
-        Organization of each origin AS that has one.
+        Organization that registered each origin AS, from AS2Org whatever dataset the shares
+        use, for the ASes that have one.
     """
 
     sources: dict[str, Any]
@@ -147,21 +150,26 @@ class RoutingData:
     ----------
     table : originet.Table
         Prefix-to-AS table.
-    as_organizations : AsOrganizations
-        AS2Org release.
+    registrations : AsOrganizations
+        AS2Org release: AS names, and who registered each AS and in which country.
     prefix_check : UpdateCheck
         Whether newer prefix-to-AS snapshots were looked for.
+    organizations : AsOrganizations or None, default None
+        Dataset that traffic is shared out by, or ``None`` for ``registrations``. An AS that it
+        lacks has no organization, even if ``registrations`` has one.
     """
 
     def __init__(
         self,
         table: Table,
-        as_organizations: AsOrganizations,
+        registrations: AsOrganizations,
         prefix_check: UpdateCheck = UpdateCheck.OK,
+        organizations: AsOrganizations | None = None,
     ) -> None:
         self._table = table
-        self._as_organizations = as_organizations
+        self._registrations = registrations
         self._prefix_check = prefix_check
+        self._organizations = organizations or registrations
 
     def sources(self) -> dict[str, Any]:
         """Describe the snapshots in use, so that a lookup can be repeated.
@@ -169,23 +177,19 @@ class RoutingData:
         Returns
         -------
         dict
-            ``prefix_to_as``, one record per address family, ``as_to_organization``, and
-            ``update_check``, which says for each dataset whether CAIDA was asked for a newer
-            one (``"ok"``, ``"failed"`` or ``"skipped"``).
+            ``prefix_to_as``, one record per address family, ``as_to_organization``, the dataset
+            that names the organizations, ``as_registration``, the AS2Org release that gives AS
+            names and registration countries, and ``update_check``, which says for each of them
+            whether a newer one was looked for (``"ok"``, ``"failed"`` or ``"skipped"``).
         """
-        release = self._as_organizations
         return {
             "prefix_to_as": [dict(snapshot) for snapshot in self._table.snapshots],
-            "as_to_organization": {
-                "date": release.release.isoformat(),
-                "file": release.file,
-                "location": release.location,
-                "sha256": release.sha256,
-                "incomplete_registries": list(release.incomplete_registries),
-            },
+            "as_to_organization": _release_record(self._organizations),
+            "as_registration": _release_record(self._registrations),
             "update_check": {
                 "prefix_to_as": self._prefix_check.value,
-                "as_to_organization": release.update_check.value,
+                "as_to_organization": self._organizations.update_check.value,
+                "as_registration": self._registrations.update_check.value,
             },
         }
 
@@ -204,7 +208,7 @@ class RoutingData:
         """
         distinct = list(dict.fromkeys(addresses))
         matches = self._table.lookup_many([address.partition("%")[0] for address in distinct])
-        known = self._as_organizations.organizations
+        known = self._organizations.organizations
         origins = {}
         for address, match in zip(distinct, matches, strict=True):
             asns = tuple(match.asns()) if match else ()
@@ -213,7 +217,7 @@ class RoutingData:
                 prefix=match.prefix if match else None,
                 origins=match.origins if match else None,
                 ases=tuple(
-                    AutonomousSystem(asn, self._as_organizations.as_names.get(asn)) for asn in asns
+                    AutonomousSystem(asn, self._registrations.as_names.get(asn)) for asn in asns
                 ),
                 organizations=tuple(dict.fromkeys(known[asn] for asn in asns if asn in known)),
                 asns_without_organization=tuple(asn for asn in asns if asn not in known),
@@ -236,18 +240,43 @@ class RoutingData:
         responses = answered(entries)
         addresses = [address for entry in responses if (address := server_ip(entry)) is not None]
         origins = self.locate(addresses)
-        known = self._as_organizations.organizations
+        registered = self._registrations.organizations
         return RoutingReport(
             sources=self.sources(),
             origins=origins,
             shares=_shares(responses, origins),
             as_organizations={
-                system.asn: known[system.asn]
+                system.asn: registered[system.asn]
                 for origin in origins.values()
                 for system in origin.ases
-                if system.asn in known
+                if system.asn in registered
             },
         )
+
+
+def _release_record(release: AsOrganizations) -> dict[str, Any]:
+    """Return which release of a dataset is in use as a JSON-ready dict.
+
+    Parameters
+    ----------
+    release : AsOrganizations
+        The release.
+
+    Returns
+    -------
+    dict
+        The dataset, its date, where the file comes from and its digest, and the registries that
+        the release mostly lacks.
+    """
+    registries = release.incomplete_registries
+    return {
+        "source": release.source.value,
+        "date": release.release.isoformat(),
+        "file": release.file,
+        "location": release.location,
+        "sha256": release.sha256,
+        "incomplete_registries": None if registries is None else list(registries),
+    }
 
 
 def attribute(origin: AddressOrigin | None) -> Attribution:
@@ -355,11 +384,18 @@ def default_cache_dir() -> Path:
     return (Path(base) if base else Path.home() / ".cache") / "hartography"
 
 
-def load_routing(cache_dir: Path, *, day: date | None = None, offline: bool = False) -> RoutingData:
-    """Load CAIDA's newest prefix-to-AS and AS2Org snapshots, or those of an earlier day.
+def load_routing(
+    cache_dir: Path,
+    *,
+    day: date | None = None,
+    offline: bool = False,
+    org_source: OrgSource = OrgSource.AS2ORG,
+) -> RoutingData:
+    """Load the newest prefix-to-AS and AS-to-organization snapshots, or those of an earlier day.
 
-    Snapshots are downloaded once into ``cache_dir`` and read from there afterwards. When CAIDA
-    cannot be reached, the newest cached snapshots are used, with a warning.
+    Snapshots are downloaded once into ``cache_dir`` and read from there afterwards. When their
+    publisher cannot be reached, the newest cached snapshots are used, with a warning. No dataset
+    replaces another.
 
     Parameters
     ----------
@@ -369,11 +405,14 @@ def load_routing(cache_dir: Path, *, day: date | None = None, offline: bool = Fa
         Take the newest snapshots on or before this day; ``None`` takes the newest ones.
     offline : bool, default False
         Use only what is in the cache.
+    org_source : OrgSource, default OrgSource.AS2ORG
+        Dataset that names the organizations. AS2Org is loaded in any case, for AS names and
+        registration countries.
 
     Returns
     -------
     RoutingData
-        Both datasets.
+        The datasets.
 
     Raises
     ------
@@ -381,8 +420,13 @@ def load_routing(cache_dir: Path, *, day: date | None = None, offline: bool = Fa
         If a dataset is neither in the cache nor can be downloaded, or cannot be read.
     """
     table, check = _load_prefixes(cache_dir / "pfx2as", day, offline=offline)
-    organizations = load_as_organizations(cache_dir / "as2org", day=day, offline=offline)
-    return RoutingData(table, organizations, check)
+    registrations = load_as_organizations(cache_dir / "as2org", day=day, offline=offline)
+    organizations = (
+        load_borges(cache_dir / "borges", day=day, offline=offline)
+        if org_source is OrgSource.BORGES
+        else None
+    )
+    return RoutingData(table, registrations, check, organizations)
 
 
 def _load_prefixes(

@@ -4,7 +4,7 @@
 <tbody>
 {% for row in rows %}
 <tr{% if not row.identified %} class="muted"{% endif %}>
-<th scope="row">{{ row.name | short(60) }}{% if row.detail %} <small>{{ row.detail | short(120) }}</small>{% endif %}</th>
+<th scope="row">{{ row.name | short(60) }}{% if row.detail %} <small>{{ row.detail | short(200) }}</small>{% endif %}</th>
 <td class="plot">{{ bar(row.byte_share) }}</td>
 <td class="number">{{ row.byte_share | percent }}</td>
 <td class="number">{{ row.request_share | percent }}</td>
@@ -154,7 +154,7 @@ Captured {{ report.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC
 
 · {{ report.browser | short(40) }} · hartography {{ report.captured_with | short(40) }}
 · DNS resolvers: {{ 'none, off' if report.resolvers is none else report.resolvers | join(', ') }}
-· Data: {{ 'none, off' if report.snapshots is none else report.snapshots | join('; ') }}{% if report.stale_check %} (CAIDA could not be asked for newer data){% endif %}
+· Data: {{ 'none, off' if report.snapshots is none else report.snapshots | join('; ') }}{% if report.stale_check %} (newer data could not be looked for){% endif %}
 
 </p>
 </header>
@@ -339,8 +339,11 @@ Resolvers were not compared, because fewer than two answered.
 <li>The shares include third parties such as fonts and ads, so they are not comparable with the figures in the IMC 2024 and PAM 2026 papers.</li>
 <li>The list of networks is incomplete. A network that is missing from it can be a CDN, a cloud or state-owned.</li>
 <li>This is one capture from one place. Another place or moment can get other servers.</li>
+{% if report.borges %}
+<li>Organizations come from Borges, which merges networks by automatic signals and can join unrelated companies. It gives no country of registration.</li>
+{% endif %}
 {% if report.incomplete_registries %}
-<li>CAIDA's data names few organizations of these registries: {{ report.incomplete_registries | join(', ') | short(80) }}.</li>
+<li>CAIDA's data names few organizations of these registries{% if report.borges %}, so control can be unknown{% endif %}: {{ report.incomplete_registries | join(', ') | short(80) }}.</li>
 {% endif %}
 </ul>
 </section>

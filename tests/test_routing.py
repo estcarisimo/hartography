@@ -1,3 +1,4 @@
+import hashlib
 import ipaddress
 import logging
 import os
@@ -17,11 +18,14 @@ from routing_data import (
     PREFIXES_V4,
     PREFIXES_V6,
     as2org_release,
+    borges_mapping,
+    borges_run,
     synthetic_routing,
+    write_borges_cache,
     write_pfx2as_cache,
 )
 
-from hartography.as2org import Organization, RoutingDataError, UpdateCheck
+from hartography.as2org import Organization, OrgSource, RoutingDataError, UpdateCheck
 from hartography.routing import (
     AddressOrigin,
     Attribution,
@@ -252,7 +256,69 @@ def test_load_routing_reads_a_cache_offline(tmp_path: Path) -> None:
     ]
     assert sources["as_to_organization"]["date"] == "2026-12-01"
     assert sources["as_to_organization"]["incomplete_registries"] == []
-    assert sources["update_check"] == {"prefix_to_as": "skipped", "as_to_organization": "skipped"}
+    assert sources["as_to_organization"] == sources["as_registration"]
+    assert sources["as_to_organization"]["source"] == "as2org"
+    assert set(sources["update_check"].values()) == {"skipped"}
+    with pytest.raises(RoutingDataError, match="no usable Borges run is cached"):
+        load_routing(tmp_path, offline=True, org_source=OrgSource.BORGES)
+
+
+@pytest.mark.behaviour
+def test_load_routing_reads_borges_and_as2org(tmp_path: Path) -> None:
+    write_pfx2as_cache(tmp_path / "pfx2as")
+    (tmp_path / "as2org").mkdir()
+    (tmp_path / "as2org" / "20261201.as-org2info.jsonl.gz").write_bytes(as2org_release())
+    runs = {"2026-12": (borges_mapping(), borges_run())}
+    write_borges_cache(tmp_path / "borges", runs)
+    routing = load_routing(tmp_path, offline=True, org_source=OrgSource.BORGES)
+    sources = routing.sources()
+    assert sources["as_to_organization"] == {
+        "source": "borges",
+        "date": "2026-12-18",
+        "file": "2026-12/consolidated_groups_summary.parquet",
+        "location": "https://huggingface.co/datasets/estcarisimo/borges/resolve/"
+        f"{'0' * 40}/2026-12/consolidated_groups_summary.parquet",
+        "sha256": hashlib.sha256(runs["2026-12"][0]).hexdigest(),
+        "incomplete_registries": None,
+    }
+    assert sources["as_registration"]["date"] == "2026-12-01"
+    assert sources["update_check"]["as_to_organization"] == "skipped"
+    (tmp_path / "as2org" / "20261201.as-org2info.jsonl.gz").unlink()
+    with pytest.raises(RoutingDataError, match="no AS2Org release is cached"):
+        load_routing(tmp_path, offline=True, org_source=OrgSource.BORGES)
+
+
+@pytest.mark.behaviour
+def test_borges_merges_siblings_that_as2org_keeps_apart(tmp_path: Path) -> None:
+    entries = [
+        entry("https://a.test/", "192.0.2.1", 60),
+        entry("https://b.test/", "192.0.2.200", 40),
+    ]
+    apart = synthetic_routing(tmp_path).report(entries)
+    merged = synthetic_routing(tmp_path, OrgSource.BORGES).report(entries)
+    assert [(share.organizations, share.byte_share) for share in apart.shares] == [
+        ((CDN,), 0.6),
+        ((HOSTING,), 0.4),
+    ]
+    (share,) = merged.shares
+    assert share.organizations == (
+        Organization("org_EXCDN-TEST", "Example CDN, Inc.", None, ("Example Hosting S.A.",)),
+    )
+    assert (share.requests, share.byte_share) == (2, 1.0)
+    assert [system.name for system in share.ases] == ["EXAMPLE-CDN", None]
+    assert merged.as_organizations == apart.as_organizations
+
+
+@pytest.mark.behaviour
+def test_no_source_fills_the_gaps_of_the_other(tmp_path: Path) -> None:
+    both, new = "198.51.100.1", "203.0.113.130"
+    as2org = synthetic_routing(tmp_path).locate([both, new])
+    borges = synthetic_routing(tmp_path, OrgSource.BORGES).locate([both, new])
+    assert as2org[both].asns_without_organization == ()
+    assert borges[both].asns_without_organization == (64499,)
+    assert attribute(borges[both]) is Attribution.UNKNOWN_ORGANIZATION
+    assert as2org[new].asns_without_organization == (64501,)
+    assert [organization.name for organization in borges[new].organizations] == ["Example New Ltd."]
 
 
 def _without_network(monkeypatch: pytest.MonkeyPatch) -> None:

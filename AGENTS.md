@@ -21,6 +21,7 @@ and `report` exist.
 | `src/hartography/walk.py` | Link rules, `robots.txt`, the breadth-first frontier and the walk record |
 | `src/hartography/har.py` | Reads a HAR, sanitizes it and summarizes it per host |
 | `src/hartography/as2org.py` | Downloads, caches and reads CAIDA AS2Org (AS → organization) |
+| `src/hartography/borges.py` | Downloads, checks, caches and reads the Borges run archive (AS → merged organization) |
 | `src/hartography/routing.py` | IP → AS with `originet`; requests and bytes per organization |
 | `src/hartography/networks.toml` | Known networks: ASes, control category, provider rules, sources |
 | `src/hartography/rules.py` | Reads and checks `networks.toml` |
@@ -35,7 +36,7 @@ and `report` exist.
 | `src/hartography/templates/report.html` | The report's page and its styles |
 | `tests/sites.py` | Local HTTP, HTTPS and TLS servers with throwaway CAs |
 | `tests/nameservers.py` | Local DNS servers for DNS tests |
-| `tests/routing_data.py` | Synthetic pfx2as and AS2Org files for routing tests |
+| `tests/routing_data.py` | Synthetic pfx2as, AS2Org and Borges files for routing tests |
 | `tests/rules_data.py` | Synthetic `networks.toml` for provider and control tests |
 | `tests/report_data.py` | Synthetic captures for report tests |
 | `tests/` | pytest suite; `conftest.py` enforces exactly one kind marker per test |
@@ -106,7 +107,10 @@ uv run --locked --only-group docs mkdocs build --strict
   address or query string. What does not fit is counted, never dropped in silence.
 - Report examples in the repository or in a PR are synthetic, never a real site with its providers.
 - CAIDA data never goes into the repository, the image or the package: its terms grant use, not
-  redistribution. `check-image.sh` and `check-dist.sh` fail on a file named like a CAIDA dataset.
+  redistribution. The same goes for Borges, whose files hold names from CAIDA and PeeringDB.
+  `check-image.sh` and `check-dist.sh` fail on a file named like one of their datasets.
+- `--org-source` chooses who names the organizations, AS2Org by default. AS names, registration
+  countries and control always come from AS2Org. No source replaces another or fills its gaps.
 - The image is built and tested for `linux/amd64` and `linux/arm64` on native runners. Only
   `publish.yml` pushes it, from `main` or a `v*` tag on `main`, never from a pull request or a
   machine. It tags only a digest that passed `check-image.sh` after the push.

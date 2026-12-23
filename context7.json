@@ -28,7 +28,7 @@
     "Requests and bytes are attributed per HAR entry, by the server address Chromium recorded for it, never by a DNS lookup. The DNS table describes DNS only. A CDN or cloud comes from the address's origin AS. Names and headers only suggest one.",
     "<host>.summary.json holds the full data. hartography report builds the HTML and PDF from it alone, offline, and shows only the first rows of long lists. In the summary, tls is what Chromium saw. tls_probes is Hartography's own handshake.",
     "capture --depth N follows only <a> and <area> links of the first page's exact origin and honors robots.txt. It loads at most --max-pages pages (10), waits --pause seconds (5, at least 1) before each page after the first, and stops on a 429.",
-    "CAIDA's prefix-to-AS and AS2Org data, about 10 MB, are downloaded at run time into ~/.cache/hartography, or /cache in the image. They are never in the repository or the image. --routing-offline uses only the cache. --no-routing skips the lookups.",
+    "CAIDA's prefix-to-AS and AS2Org data are downloaded at run time into ~/.cache/hartography (/cache in the image), not shipped. --org-source borges takes organizations from Borges, which can merge unrelated companies. --routing-offline uses only the cache.",
     "Install with uv tool install hartography --with-executables-from playwright, or pipx install hartography, then playwright install chromium. The image ghcr.io/estcarisimo/hartography:latest holds Chromium and the seccomp profile."
   ]
 }

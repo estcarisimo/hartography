@@ -87,7 +87,7 @@ RESULT = CaptureResult(
 def test_build_summary() -> None:
     summary = build_summary(RESULT, HOSTS)
     assert {key: summary[key] for key in summary if key != "hosts"} == {
-        "schema": 3,
+        "schema": 4,
         "hartography": __version__,
         "browser": "chromium 160.0.8195.19",
         "url": "https://www.example.test/",
@@ -199,7 +199,12 @@ def test_build_summary_with_routing(routed: RoutingReport) -> None:
     assert summary["organizations"][0] == {
         "attribution": "organization",
         "organizations": [
-            {"org_id": "EXCDN-TEST", "name": "Example CDN, Inc.", "registration_country": "US"}
+            {
+                "org_id": "EXCDN-TEST",
+                "name": "Example CDN, Inc.",
+                "registration_country": "US",
+                "other_names": (),
+            }
         ],
         "ases": [{"asn": 64496, "name": "EXAMPLE-CDN"}],
         "requests": 2,
@@ -219,11 +224,17 @@ def test_build_summary_with_routing(routed: RoutingReport) -> None:
             "origins": "64496_64500",
             "ases": [{"asn": 64496, "name": "EXAMPLE-CDN"}, {"asn": 64500, "name": None}],
             "organizations": [
-                {"org_id": "EXCDN-TEST", "name": "Example CDN, Inc.", "registration_country": "US"},
+                {
+                    "org_id": "EXCDN-TEST",
+                    "name": "Example CDN, Inc.",
+                    "registration_country": "US",
+                    "other_names": (),
+                },
                 {
                     "org_id": "EXHOST-TEST",
                     "name": "Example Hosting S.A.",
                     "registration_country": "AR",
+                    "other_names": (),
                 },
             ],
             "asns_without_organization": [],
@@ -294,7 +305,7 @@ def test_format_shares_without_bytes(tmp_path: Path) -> None:
 @pytest.mark.behaviour
 @pytest.mark.parametrize(
     ("check", "note"),
-    [("ok", ""), ("failed", " (cached; could not check CAIDA for newer data)")],
+    [("ok", ""), ("failed", " (cached; could not check for newer data)")],
 )
 def test_format_sources(check: str, note: str) -> None:
     report = RoutingReport(
@@ -303,7 +314,8 @@ def test_format_sources(check: str, note: str) -> None:
                 {"family": "ipv4", "date": "2026-12-15"},
                 {"family": "ipv6", "date": "2026-12-14"},
             ],
-            "as_to_organization": {"date": "2026-12-01"},
+            "as_to_organization": {"source": "as2org", "date": "2026-12-01"},
+            "as_registration": {"source": "as2org", "date": "2026-12-01"},
             "update_check": {"prefix_to_as": "ok", "as_to_organization": check},
         },
         origins={},
@@ -313,6 +325,24 @@ def test_format_sources(check: str, note: str) -> None:
     assert format_sources(report) == (
         "CAIDA prefix-to-AS ipv4 2026-12-15, ipv6 2026-12-14; CAIDA AS2Org 2026-12-01" + note
     )
+
+
+@pytest.mark.behaviour
+def test_format_shares_names_what_borges_merged() -> None:
+    names = tuple(f"Example {index}" for index in range(10))
+    shares = [
+        OrganizationShare(Attribution.ORGANIZATION, (organization,), (), 1, size, 0.5, size / 100)
+        for organization, size in (
+            (Organization("org_A", "Example A", None, names), 60),
+            (Organization("org_B", "Example B", None, names[:2]), 30),
+            (Organization("org_C", "Example C", None), 10),
+        )
+    ]
+    assert format_shares(shares).splitlines()[4:] == [
+        "",
+        f"Borges merges into Example A: {'; '.join(names[:8])} and 2 more",
+        "Borges merges into Example B: Example 0; Example 1",
+    ]
 
 
 LOCAL = Resolver("local", "192.0.2.53")
@@ -422,7 +452,7 @@ def tls_report() -> TlsReport:
 def test_tls_probes_stay_apart_from_what_chromium_saw(tls_report: TlsReport) -> None:
     plain = build_summary(RESULT, HOSTS)
     summary = build_summary(RESULT, HOSTS, tls=tls_report)
-    assert summary["schema"] == plain["schema"] == 3
+    assert summary["schema"] == plain["schema"] == 4
     assert summary["tls_probes"] == tls_report.to_record()
     probes = [host.pop("tls_probes") for host in summary["hosts"]]
     assert [[probe["port"] for probe in host] for host in probes[:2]] == [[443, 8443], [443]]
@@ -612,3 +642,22 @@ def test_format_walk_counts_links_to_cdn_cgi() -> None:
         "links skipped: 31 to other sites, 2 disallowed by robots.txt, "
         "3 to Cloudflare's /cdn-cgi/, 4 to a fragment"
     )
+
+
+@pytest.mark.behaviour
+def test_control_characters_in_names_do_not_reach_the_terminal() -> None:
+    organization = Organization("org_A", "A\x1b[2J", None, ("TELEF\u00c3\u0094NICA",))
+    share = OrganizationShare(
+        attribution=Attribution.ORGANIZATION,
+        organizations=(organization,),
+        ases=(AutonomousSystem(64496, "EXAMPLE\x9b"),),
+        requests=1,
+        transfer_bytes=1,
+        request_share=1.0,
+        byte_share=1.0,
+    )
+    text = format_shares([share])
+    assert "A\\u001b[2J" in text
+    assert "EXAMPLE\\u009b" in text
+    assert "TELEF\u00c3\\u0094NICA" in text
+    assert not {"\x1b", "\x94", "\x9b"} & set(text)

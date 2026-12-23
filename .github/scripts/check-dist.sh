@@ -44,11 +44,11 @@ if [ -n "$relative" ]; then
   exit 1
 fi
 
-echo "Neither distribution holds CAIDA data"
-caida=$(printf '%s\n%s\n' "$wheel_files" "$sdist_files" | grep -E 'pfx2as|prefix2as|as-org2info' || true)
-if [ -n "$caida" ]; then
-  echo "::error::a distribution holds CAIDA data:"
-  echo "$caida"
+echo "Neither distribution holds CAIDA or Borges data"
+datasets=$(printf '%s\n%s\n' "$wheel_files" "$sdist_files" | grep -E 'pfx2as|prefix2as|as-org2info|consolidated_groups|\.parquet$' || true)
+if [ -n "$datasets" ]; then
+  echo "::error::a distribution holds CAIDA or Borges data:"
+  echo "$datasets"
   exit 1
 fi
 

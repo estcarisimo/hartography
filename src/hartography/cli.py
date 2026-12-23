@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import typer
 
 from hartography import __version__
-from hartography.as2org import RoutingDataError
+from hartography.as2org import OrgSource, RoutingDataError
 from hartography.browser import BrowserUnavailableError, inspect_chromium
 from hartography.capture import (
     DEFAULT_MAX_PAGES,
@@ -222,7 +222,14 @@ def capture_command(
         datetime | None,
         typer.Option(
             formats=["%Y-%m-%d"],
-            help="Use CAIDA's newest routing data on or before this day (default: the newest).",
+            help="Use the newest routing data on or before this day (default: the newest).",
+        ),
+    ] = None,
+    org_source: Annotated[
+        OrgSource | None,
+        typer.Option(
+            help="Dataset that maps ASes to organizations: CAIDA's AS2Org, or Borges, which "
+            "merges sibling ASes and can merge unrelated ones (default: as2org).",
         ),
     ] = None,
     routing_offline: Annotated[
@@ -234,7 +241,7 @@ def capture_command(
         typer.Option(
             envvar="HARTOGRAPHY_CACHE_DIR",
             file_okay=False,
-            help="Directory for CAIDA's routing data (default: ~/.cache/hartography).",
+            help="Directory for the routing data (default: ~/.cache/hartography).",
         ),
     ] = None,
     country: Annotated[
@@ -307,6 +314,8 @@ def capture_command(
         Do not look up AS numbers and organizations.
     routing_date : datetime or None
         Use the newest routing data on or before this day.
+    org_source : OrgSource or None
+        Dataset that maps ASes to organizations, or ``None`` for AS2Org.
     routing_offline : bool
         Use only routing data that is already cached.
     cache_dir : pathlib.Path or None
@@ -345,9 +354,12 @@ def capture_command(
         target = normalize_url(url)
     except ValueError as error:
         raise typer.BadParameter(str(error), param_hint="URL") from error
-    if no_routing and (routing_date is not None or routing_offline or country is not None):
+    if no_routing and (
+        routing_date is not None or org_source is not None or routing_offline or country is not None
+    ):
         raise typer.BadParameter(
-            "--no-routing excludes --routing-date, --routing-offline and --site-country"
+            "--no-routing excludes --routing-date, --org-source, --routing-offline and "
+            "--site-country"
         )
     rules = load_rules()
     try:
@@ -368,7 +380,11 @@ def capture_command(
     resolvers = () if no_dns else _choose_resolvers(dns_resolver)
     trust_store = None if no_tls_probe else _load_trust_store()
     routing_data = (
-        None if no_routing else _load_routing(cache_dir, routing_date, offline=routing_offline)
+        None
+        if no_routing
+        else _load_routing(
+            cache_dir, routing_date, org_source or OrgSource.AS2ORG, offline=routing_offline
+        )
     )
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -625,7 +641,7 @@ def _write_together(files: Mapping[Path, bytes]) -> None:
 
 
 def _load_routing(
-    cache_dir: Path | None, routing_date: datetime | None, *, offline: bool
+    cache_dir: Path | None, routing_date: datetime | None, org_source: OrgSource, *, offline: bool
 ) -> RoutingData:
     """Load the routing data, or exit with the reason and the ways around it.
 
@@ -635,6 +651,8 @@ def _load_routing(
         Cache directory, or ``None`` for the default one.
     routing_date : datetime or None
         Use the newest data on or before this day.
+    org_source : OrgSource
+        Dataset that maps ASes to organizations.
     offline : bool
         Use only what is in the cache.
 
@@ -653,6 +671,7 @@ def _load_routing(
             cache_dir or default_cache_dir(),
             day=routing_date.date() if routing_date else None,
             offline=offline,
+            org_source=org_source,
         )
     except RoutingDataError as error:
         typer.echo(str(error), err=True)

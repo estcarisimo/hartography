@@ -14,6 +14,8 @@ from routing_data import synthetic_routing
 from sites import LocalServer, issue, serve, serve_tls
 
 from hartography import tls
+from hartography.as2org import OrgSource
+from hartography.routing import RoutingData
 from hartography.tls import ProbeTarget, TrustStore, load_trust_store
 
 KINDS = frozenset({"math", "behaviour"})
@@ -66,9 +68,13 @@ def https_site(tmp_path: Path) -> Iterator[str]:
 def synthetic_routing_in_the_cli(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """Give the CLI synthetic routing data instead of a download from CAIDA."""
-    data = synthetic_routing(tmp_path_factory.mktemp("routing"))
-    monkeypatch.setattr("hartography.cli.load_routing", lambda *_, **__: data)
+    """Give the CLI synthetic routing data instead of a download."""
+    directory = tmp_path_factory.mktemp("routing")
+
+    def load(*_: object, org_source: OrgSource, **__: object) -> RoutingData:
+        return synthetic_routing(directory, org_source)
+
+    monkeypatch.setattr("hartography.cli.load_routing", load)
 
 
 @pytest.fixture(scope="session")
