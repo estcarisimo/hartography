@@ -2,6 +2,7 @@
 
 import ipaddress
 import json
+import re
 from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,6 +13,21 @@ from urllib.parse import urlsplit
 HTTP_SCHEMES = frozenset({"http", "https"})
 
 SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization", "set-cookie"})
+
+URL_HEADERS = frozenset({"content-location", "location", "referer"})
+
+URL_USERINFO = re.compile(
+    r"\A((?:https?|wss?|ftp):[/\\]*|(?:[a-z][a-z0-9+.-]*:)?[/\\]{2,})[^/\\?#]+@", re.IGNORECASE
+)
+
+IGNORED_BEFORE_A_URL = "".join(map(chr, range(0x21)))
+
+IGNORED_IN_A_URL = str.maketrans("", "", "\t\n\r")
+
+USERINFO_IN_TEXT = re.compile(
+    r"((?:https?|wss?|ftp):[/\\]+|(?:\A|(?<=[\s\"'<>=:,;(\[{|]))[/\\]{2,})[^/\\?#\s\"<>]+@",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -118,13 +134,71 @@ def load_har(path: Path) -> dict[str, Any]:
     return document
 
 
+def strip_userinfo(url: str) -> str:
+    """Return a URL without its user name and password.
+
+    Parameters
+    ----------
+    url : str
+        A URL, absolute or relative, as a browser or a server wrote it. Browsers read a backslash
+        as a slash, need no slashes after ``http:``, and ignore tabs, line breaks, and the spaces
+        and control characters before a URL.
+
+    Returns
+    -------
+    str
+        The URL without what is before the ``@`` of its host and without the characters that
+        browsers ignore. The rest stays as it was, also a URL inside its query string. A URL
+        without a user name or a password is returned unchanged.
+    """
+    read = url.lstrip(IGNORED_BEFORE_A_URL).translate(IGNORED_IN_A_URL)
+    stripped, found = URL_USERINFO.subn(r"\1", read)
+    return stripped if found else url
+
+
+def _strip_userinfo_in_text(text: str) -> str:
+    """Return a text without the user name and password of any URL in it.
+
+    Parameters
+    ----------
+    text : str
+        A page title or a header value.
+
+    Returns
+    -------
+    str
+        The text without what is between ``//`` and the ``@`` of a host. A ``//`` inside a path
+        does not start a host.
+    """
+    return USERINFO_IN_TEXT.sub(r"\1", text)
+
+
+def _sanitize_header(header: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a header without the user name and password of the URLs in its value.
+
+    Parameters
+    ----------
+    header : Mapping
+        One element of a message's ``headers``.
+
+    Returns
+    -------
+    dict
+        The header. The value of one named in ``URL_HEADERS`` is a URL, and any other is text.
+    """
+    strip = strip_userinfo if header["name"].lower() in URL_HEADERS else _strip_userinfo_in_text
+    return {**header, "value": strip(header["value"])}
+
+
 def sanitize(document: dict[str, Any]) -> None:
     """Remove cookies, credentials and request bodies from a HAR document, in place.
 
     In every entry, the headers named in ``SENSITIVE_HEADERS`` are dropped whatever their case,
     the ``cookies`` lists are emptied, and the request's ``postData`` is dropped: Playwright
-    records the fields of a submitted form there even when it is told to omit bodies. Everything
-    else is kept, including sizes, server addresses, TLS details and the other headers.
+    records the fields of a submitted form there even when it is told to omit bodies. The user
+    name and the password of a URL are removed from ``request.url``, ``response.redirectURL``,
+    the other headers and the titles in ``log.pages``. Everything else is kept, including query
+    strings, sizes, server addresses and TLS details.
 
     Parameters
     ----------
@@ -134,19 +208,24 @@ def sanitize(document: dict[str, Any]) -> None:
     Raises
     ------
     ValueError
-        If an entry or a header does not have the shape the HAR format gives it. The document
-        may then be partly sanitized and must not be saved.
+        If a page, an entry or a header does not have the shape the HAR format gives it. The
+        document may then be partly sanitized and must not be saved.
     """
     try:
+        for page in document["log"].get("pages", []):
+            page["title"] = _strip_userinfo_in_text(page["title"])
         for entry in document["log"]["entries"]:
-            for message in (entry.get("request", {}), entry.get("response", {})):
+            entry["request"]["url"] = strip_userinfo(entry["request"]["url"])
+            if "redirectURL" in entry["response"]:
+                entry["response"]["redirectURL"] = strip_userinfo(entry["response"]["redirectURL"])
+            for message in (entry["request"], entry["response"]):
                 message["cookies"] = []
                 message["headers"] = [
-                    header
+                    _sanitize_header(header)
                     for header in message.get("headers", [])
                     if header["name"].lower() not in SENSITIVE_HEADERS
                 ]
-            entry.get("request", {}).pop("postData", None)
+            entry["request"].pop("postData", None)
     except (AttributeError, KeyError, TypeError) as error:
         raise ValueError(f"malformed HAR entry: {error!r}") from error
 

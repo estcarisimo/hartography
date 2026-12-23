@@ -81,7 +81,7 @@ includes internal names. It leaves out:
 
 The path of the URL stays. Check it, because some sites put tokens there.
 
-The [summary](output.md) and the HAR do hold the first two.
+The [summary](output.md) and the HAR do hold the first two, except the user name.
 
 ## How it is made
 

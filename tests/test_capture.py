@@ -17,6 +17,10 @@ from sites import (
     SESSION_COOKIE,
     SESSION_PASSWORD,
     SESSION_TOKEN,
+    URL_PASSWORD,
+    URL_SITE,
+    URL_SITE_HOST,
+    URL_USER,
     WALK_COOKIE,
     WALK_SITE,
     EmptyErrorHandler,
@@ -183,6 +187,29 @@ def test_a_page_that_asks_for_a_password_keeps_its_status_and_its_server(
     assert (result.final_url, result.page_status) == (url, 401)
     (entry,) = load_har(har_path)["log"]["entries"]
     assert server_ip(entry) == "127.0.0.1"
+
+
+@pytest.mark.behaviour
+def test_an_error_page_behind_a_password_url_does_not_show_it(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    pages = {"/": Page(302, location=f"http://{URL_SITE_HOST}/gone"), "/gone": Page(503)}
+    with serve_pages(pages) as url:
+        result = capture(url, har_path, settle=0)
+    assert (result.final_url, result.page_status) == (f"{url}gone", 503)
+    assert URL_PASSWORD not in har_path.read_text()
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("prefix", ["http:/\t/", "/\t/", "ht\ttp://", "\x01http://"])
+def test_a_location_with_characters_that_browsers_ignore_hides_no_password(
+    tmp_path: Path, prefix: str
+) -> None:
+    har_path = tmp_path / "page.har"
+    pages = {"/": Page(302, location=f"{prefix}{URL_SITE_HOST}/end"), "/end": Page(200, "end")}
+    with serve_pages(pages) as url:
+        result = capture(url, har_path, settle=0)
+    assert result.final_url == f"{url}end"
+    assert URL_PASSWORD not in har_path.read_text()
 
 
 @pytest.mark.behaviour
@@ -471,6 +498,35 @@ def test_capture_saves_no_cookies_credentials_or_form_fields(
     names = {header["name"].lower() for header in login["response"]["headers"]}
     assert "cf-ray" in names
     assert "set-cookie" not in names
+
+
+@pytest.mark.behaviour
+def test_capture_saves_no_user_name_or_password_of_a_url(tmp_path: Path) -> None:
+    har_path = tmp_path / "page.har"
+    with serve_pages(URL_SITE) as url:
+        result = capture(url, har_path, settle=0.5, depth=1, pause=0)
+    assert result.final_url == f"{url}landing?token=kept"
+    assert result.walk is not None
+    assert [(page.url, page.final_url) for page in result.walk.pages] == [
+        (url, f"{url}landing?token=kept"),
+        (f"{url}next", f"{url}end"),
+    ]
+    text = har_path.read_text()
+    assert URL_USER not in text
+    assert URL_PASSWORD not in text
+    log = load_har(har_path)["log"]
+    assert log["pages"][0]["title"] == f"at {url}landing?token=kept"
+    entries = {entry["request"]["url"]: entry for entry in log["entries"]}
+    assert {f"{url}landing?token=kept", f"{url}image?size=1", f"{url}end"} <= entries.keys()
+    assert entries[url]["response"]["redirectURL"] == f"{url}landing?token=kept"
+    headers = {
+        header["name"]: header["value"]
+        for path in ("", "landing?token=kept")
+        for header in entries[f"{url}{path}"]["response"]["headers"]
+    }
+    assert headers["Location"] == f"{url}landing?token=kept"
+    assert headers["Content-Location"] == f"{url}landing"
+    assert headers["Link"] == f"<{url}style.css>; rel=preload; as=style"
 
 
 @pytest.mark.behaviour
