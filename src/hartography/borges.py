@@ -34,6 +34,7 @@ RUN_FILE = "export_summary.json"
 COLUMNS = ("group_id", "group_name", "primary_name", "asns")
 
 _FOLDER = re.compile(r"\d{4}-\d{2}")
+_PLACEHOLDER = re.compile(r"Multi-Source Group \(.*\)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,22 @@ class Snapshot:
         return f"{HUB_URL}{DATASET}/resolve/{self.revision}/{self.folder}/{name}"
 
 
+@dataclass(frozen=True, slots=True)
+class Index:
+    """The list of runs.
+
+    Attributes
+    ----------
+    snapshots : list of Snapshot
+        The runs, the newest month first.
+    downloaded : bytes or None
+        The document they come from, or ``None`` when it was already in the cache.
+    """
+
+    snapshots: list[Snapshot]
+    downloaded: bytes | None
+
+
 def load_borges(
     cache_dir: Path, *, day: date | None = None, offline: bool = False
 ) -> AsOrganizations:
@@ -80,8 +97,10 @@ def load_borges(
 
     The list of runs is reused for six hours. A run is downloaded once and then read from the
     cache. Every file is checked against the digest that the archive lists, and downloaded again
-    if the cached one does not match. When the archive cannot be reached, the newest cached run is
-    used, with a warning and ``UpdateCheck.FAILED``. AS2Org never replaces Borges.
+    if the cached one does not match. When the archive cannot be reached, the newest cached run
+    that matches its digests is used, with a warning and ``UpdateCheck.FAILED``. A new list
+    replaces the cached one only once a run of it is in the cache, so a failed download leaves the
+    cached run usable. AS2Org never replaces Borges.
 
     Parameters
     ----------
@@ -106,7 +125,8 @@ def load_borges(
     if offline:
         return replace(_load_cached(cache_dir, day), update_check=UpdateCheck.SKIPPED)
     try:
-        run = _newest_run(cache_dir, _published(cache_dir / "index.json"), day, offline=False)
+        index = _published(cache_dir / "index.json")
+        run = _newest_run(cache_dir, index.snapshots, day, offline=False)
     except DownloadError as error:
         try:
             run = _load_cached(cache_dir, day)
@@ -120,6 +140,8 @@ def load_borges(
         return replace(run, update_check=UpdateCheck.FAILED)
     if run is None:
         raise RoutingDataError(f"Borges has no run on or before {day}")
+    if index.downloaded is not None:
+        store(index.downloaded, cache_dir / "index.json")
     if day is not None and day - run.release > OLD_RELEASE:
         logger.warning(
             "the newest Borges run on or before %s is from %s, %d days earlier; organizations may "
@@ -149,19 +171,19 @@ def _load_cached(cache_dir: Path, day: date | None) -> AsOrganizations:
     Raises
     ------
     RoutingDataError
-        If the cache has no such run or cannot be read.
+        If the cache has no such run that matches its digests, or cannot be read.
     """
     index = cache_dir / "index.json"
     snapshots = parse_index(_read(index), str(index)) if index.exists() else []
     run = _newest_run(cache_dir, snapshots, day, offline=True)
     if run is None:
         raise RoutingDataError(
-            f"offline and no Borges run is cached in {cache_dir}; run once online"
+            f"offline and no usable Borges run is cached in {cache_dir}; run once online"
         )
     return run
 
 
-def _published(index: Path) -> list[Snapshot]:
+def _published(index: Path) -> Index:
     """Return the runs of the archive, from the cached list when it is recent enough.
 
     Parameters
@@ -171,24 +193,22 @@ def _published(index: Path) -> list[Snapshot]:
 
     Returns
     -------
-    list of Snapshot
-        The runs.
+    Index
+        The runs, and the document to store if it was downloaded.
 
     Raises
     ------
     RoutingDataError
-        If the list cannot be downloaded, read or stored.
+        If the list cannot be downloaded or read.
     """
     if index.exists() and time.time() - index.stat().st_mtime < INDEX_MAX_AGE_SECONDS:
-        return parse_index(_read(index), str(index))
+        return Index(parse_index(_read(index), str(index)), None)
     url = f"{HUB_URL}api/{DATASET}?blobs=true"
     data = download(url)
     try:
-        snapshots = parse_index(data, url)
+        return Index(parse_index(data, url), data)
     except RoutingDataError as error:
         raise DownloadError(str(error)) from error
-    store(data, index)
-    return snapshots
 
 
 def parse_index(data: bytes, source: str) -> list[Snapshot]:
@@ -296,21 +316,24 @@ def _file(
     Returns
     -------
     bytes or None
-        The content, or ``None`` when ``offline`` and the file is not in the cache.
+        The content, or ``None`` when ``offline`` and the cache has no file with that digest.
 
     Raises
     ------
     RoutingDataError
-        If the file cannot be read, downloaded or stored, or does not match its digest.
+        If the file cannot be read, downloaded or stored, or the download does not match its
+        digest.
     """
     path = cache_dir / snapshot.folder / name
     if path.exists():
         data = _read(path)
         if _matches(data, digest):
             return data
-        if offline:
-            raise RoutingDataError(f"{path} does not match its digest; run once online")
-        logger.warning("downloading %s again: it does not match its digest", path)
+        logger.warning(
+            "%s %s: it does not match its digest",
+            "leaving out" if offline else "downloading again",
+            path,
+        )
     if offline:
         return None
     url = snapshot.url(name)
@@ -407,8 +430,8 @@ def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations
     Returns
     -------
     AsOrganizations
-        The run. An AS number in more than one organization is left out, with a warning, so it
-        reads as unknown.
+        The run. An AS number in more than one organization, or in one that Borges did not name,
+        is left out with a warning, so it reads as unknown.
 
     Raises
     ------
@@ -418,14 +441,20 @@ def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations
     location = snapshot.url(MAPPING_FILE)
     organizations: dict[int, Organization] = {}
     repeated: set[int] = set()
+    unnamed: set[int] = set()
     for group_ids, group_names, name, asns in _rows(data, location):
-        if not name:
+        if not name or _PLACEHOLDER.fullmatch(name):
+            unnamed.update(asns)
             continue
         organization = Organization(
             org_id=group_ids[0],
             name=name,
             registration_country=None,
-            other_names=tuple(other for other in group_names if other != name),
+            other_names=tuple(
+                other
+                for other in group_names
+                if other != name and not _PLACEHOLDER.fullmatch(other)
+            ),
         )
         for asn in asns:
             if asn in organizations:
@@ -440,13 +469,22 @@ def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations
             run_day,
             len(repeated),
         )
+    if unnamed:
+        logger.warning(
+            "the Borges run of %s has %d AS numbers in organizations without a name; they will "
+            "read as unknown",
+            run_day,
+            len(unnamed),
+        )
     return AsOrganizations(
         release=run_day,
         file=f"{snapshot.folder}/{MAPPING_FILE}",
         location=location,
         sha256=hashlib.sha256(data).hexdigest(),
         organizations={
-            asn: organization for asn, organization in organizations.items() if asn not in repeated
+            asn: organization
+            for asn, organization in organizations.items()
+            if asn not in repeated | unnamed
         },
         as_names={},
         incomplete_registries=None,

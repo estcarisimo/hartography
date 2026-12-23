@@ -83,8 +83,9 @@ What changes with Borges:
 - **AS names and [control](providers-and-control.md#control) stay the same.** They describe who
   registered each AS, so they come from AS2Org, which is downloaded too.
 - **Neither dataset fills the gaps of the other.** An AS that Borges lacks has an unknown
-  organization, even if AS2Org names one. An AS that Borges lists in two organizations is unknown too,
-  with a warning.
+  organization, even if AS2Org names one. An AS that Borges lists in two organizations, or in one
+  without a name, is unknown too, with a warning. The run of September 2025 has 829 organizations
+  without a name.
 
 The `Routing:` line, the report and [`routing`](output.md#hostsummaryjson) in the summary name the
 dataset behind the organizations and its date, which for Borges is the day of the run. If Borges
@@ -103,14 +104,16 @@ available snapshots are checked again:
 - **There is no usable data at all**: the command exits with code 1 without loading the page.
   `--no-routing` captures without it.
 
-The files of Borges are checked against the digests that Hugging Face lists for them. CAIDA publishes
-no current checksums.
+The files of Borges are checked against the digests that Hugging Face lists for them. A cached file
+that does not match is downloaded again. If it cannot be, Hartography leaves that run out, with a
+warning, and uses an older cached run or fails. CAIDA publishes no current checksums.
 
 ## Gaps in AS2Org
 
 Some AS2Org releases lack a whole registry: those of July and August 2026 have no organization for
 any LACNIC AS number. Those ASes are shown by their number. Hartography warns when a release has
 none for at least half of a registry's AS numbers and records it under `incomplete_registries`.
+With Borges, the gap affects only [control](providers-and-control.md#control), which can be unknown.
 
 CAIDA has published AS2Org in the format Hartography reads every month since September 2024, and less
 often before, with no release between January 2016 and July 2020. With `--routing-date`, Hartography

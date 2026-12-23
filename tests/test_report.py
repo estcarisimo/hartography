@@ -344,6 +344,9 @@ def test_the_report_says_that_borges_names_the_organizations(tmp_path: Path) -> 
     html = render_html(report)
     assert "merges Example &lt;One&gt;; Two; Three +1 more" in html
     assert "Organizations come from Borges" in html
+    summary["routing"]["as_registration"]["incomplete_registries"] = ["LACNIC"]
+    html = render_html(build_report(summary, SOURCE))
+    assert "of these registries, so control can be unknown: LACNIC" in html
 
 
 @pytest.mark.behaviour

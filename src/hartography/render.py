@@ -1,40 +1,14 @@
 """Write a report as one HTML file and print it to PDF with Chromium."""
 
-import unicodedata
-
 from jinja2 import Environment, PackageLoader, StrictUndefined
 from playwright.sync_api import Error, sync_playwright
 
 from hartography.browser import launch_chromium
 from hartography.report import MALFORMED, Report, ReportError, count, percent, size
+from hartography.summary import visible
 
 TEMPLATE = "report.html"
-UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"})
 PDF_TIMEOUT_MS = 30_000
-
-
-def visible(text: str) -> str:
-    r"""Write invisible and direction-changing characters as their code points.
-
-    They could hide text, reorder it on the page or, for lone surrogates, make the file
-    impossible to write. Escaping HTML does not touch them.
-
-    Parameters
-    ----------
-    text : str
-        Untrusted text.
-
-    Returns
-    -------
-    str
-        The text with, for example, ``\u202e`` spelled out.
-    """
-    return "".join(
-        f"\\u{ord(character):04x}"
-        if unicodedata.category(character) in UNSAFE_CATEGORIES
-        else character
-        for character in text
-    )
 
 
 def short(text: str, limit: int) -> str:

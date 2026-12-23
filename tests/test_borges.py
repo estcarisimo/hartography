@@ -86,6 +86,23 @@ def test_an_organization_without_a_name_reads_as_unknown() -> None:
 
 
 @pytest.mark.behaviour
+def test_a_placeholder_of_the_pipeline_is_not_a_name(caplog: pytest.LogCaptureFixture) -> None:
+    placeholder = "Multi-Source Group (llm_detected, sibling_as)"
+    groups = (
+        (["org_A", "multisource_1"], ["Example A", placeholder], "Example A", [64496]),
+        (["multisource_2"], [placeholder], placeholder, [64496, 64497, 64498]),
+        (["org_B"], ["Multi-Source Group"], "Multi-Source Group", [64500]),
+    )
+    with caplog.at_level(logging.WARNING, logger="hartography"):
+        run = parse_run(borges_mapping(groups[:1]), BORGES_DAY, SNAPSHOT)
+        assert run.organizations == {64496: Organization("org_A", "Example A", None)}
+        assert not caplog.records
+        run = parse_run(borges_mapping(groups), BORGES_DAY, SNAPSHOT)
+    assert run.organizations == {64500: Organization("org_B", "Multi-Source Group", None)}
+    assert "3 AS numbers in organizations without a name" in caplog.text
+
+
+@pytest.mark.behaviour
 @pytest.mark.parametrize(
     ("data", "message"),
     [
@@ -177,7 +194,7 @@ def test_load_uses_the_cached_run_when_the_archive_is_down(
 @pytest.mark.behaviour
 def test_load_offline_uses_only_the_cache(archive: Path, tmp_path: Path) -> None:
     cache = tmp_path / "cache"
-    with pytest.raises(RoutingDataError, match="offline and no Borges run is cached"):
+    with pytest.raises(RoutingDataError, match="offline and no usable Borges run is cached"):
         load_borges(cache, offline=True)
     load_borges(cache, day=date(2025, 10, 1))
     run = load_borges(cache, offline=True)
@@ -192,12 +209,41 @@ def test_load_checks_the_cache_against_the_listed_digest(
     load_borges(cache)
     path = cache / "2026-12" / MAPPING_FILE
     path.write_bytes(RUNS["2025-09"][0])
-    with pytest.raises(RoutingDataError, match="does not match its digest"):
+    with pytest.raises(RoutingDataError, match="no usable Borges run"):
         load_borges(cache, offline=True)
+    assert "leaving out" in caplog.text
     with caplog.at_level(logging.WARNING, logger="hartography"):
         load_borges(cache)
     assert path.read_bytes() == RUNS["2026-12"][0]
-    assert "does not match its digest" in caplog.text
+    assert "downloading again" in caplog.text
+
+
+@pytest.mark.behaviour
+def test_a_damaged_run_does_not_hide_an_older_one(
+    archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache = tmp_path / "cache"
+    load_borges(cache)
+    load_borges(cache, day=date(2025, 10, 1))
+    (cache / "2026-12" / MAPPING_FILE).write_bytes(b"damaged")
+    assert load_borges(cache, offline=True).release == date(2025, 9, 29)
+    monkeypatch.setattr("hartography.borges.HUB_URL", NOWHERE)
+    run = load_borges(cache)
+    assert (run.release, run.update_check) == (date(2025, 9, 29), UpdateCheck.FAILED)
+
+
+@pytest.mark.behaviour
+def test_a_failed_download_leaves_the_cached_run_usable(archive: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    run = load_borges(cache)
+    listed = (cache / "index.json").read_bytes()
+    republished = {**RUNS, "2026-12": (RUNS["2025-09"][0], RUNS["2026-12"][1])}
+    (archive / "api" / DATASET).write_bytes(borges_index(republished))
+    _age_index(cache)
+    after = load_borges(cache)
+    assert (after.organizations, after.update_check) == (run.organizations, UpdateCheck.FAILED)
+    assert (cache / "index.json").read_bytes() == listed
+    assert load_borges(cache, offline=True).organizations == run.organizations
 
 
 @pytest.mark.behaviour

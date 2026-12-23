@@ -24,6 +24,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   organization)`, in its own row. The report put it under `Unknown` and left the number out.
 - A response that was cut, aborted or still open when the capture ended keeps its server address and
   its TLS details. Playwright leaves both out of the HAR, so its AS read as unknown.
+- The terminal's tables spell out control and invisible characters in names, such as `\u0094`, as the
+  report does.
 - An HTTP error without a body, or a 401 that asks for a password, no longer fails the capture. Its
   status, server address and AS are reported. In a walk, `status` has its status and `error` is `null`.
 

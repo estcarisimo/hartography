@@ -19,8 +19,9 @@ from report_data import (
 )
 
 from hartography.browser import launch_chromium
-from hartography.render import print_pdf, render_html, short, visible
+from hartography.render import print_pdf, render_html, short
 from hartography.report import ReportError, build_report
+from hartography.summary import visible
 
 SOURCE = "www.example.test.summary.json"
 PAYLOAD = "\"'><script>document.title='owned'</script><img src=http://evil.test/ onerror=alert(1)>"

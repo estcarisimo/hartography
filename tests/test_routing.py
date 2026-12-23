@@ -260,7 +260,7 @@ def test_load_routing_reads_a_cache_offline(tmp_path: Path) -> None:
     assert sources["as_to_organization"] == sources["as_registration"]
     assert sources["as_to_organization"]["source"] == "as2org"
     assert set(sources["update_check"].values()) == {"skipped"}
-    with pytest.raises(RoutingDataError, match="no Borges run is cached"):
+    with pytest.raises(RoutingDataError, match="no usable Borges run is cached"):
         load_routing(tmp_path, offline=True, org_source=OrgSource.BORGES)
 
 

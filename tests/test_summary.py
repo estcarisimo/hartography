@@ -642,3 +642,22 @@ def test_format_walk_counts_links_to_cdn_cgi() -> None:
         "links skipped: 31 to other sites, 2 disallowed by robots.txt, "
         "3 to Cloudflare's /cdn-cgi/, 4 to a fragment"
     )
+
+
+@pytest.mark.behaviour
+def test_control_characters_in_names_do_not_reach_the_terminal() -> None:
+    organization = Organization("org_A", "A\x1b[2J", None, ("TELEF\u00c3\u0094NICA",))
+    share = OrganizationShare(
+        attribution=Attribution.ORGANIZATION,
+        organizations=(organization,),
+        ases=(AutonomousSystem(64496, "EXAMPLE\x9b"),),
+        requests=1,
+        transfer_bytes=1,
+        request_share=1.0,
+        byte_share=1.0,
+    )
+    text = format_shares([share])
+    assert "A\\u001b[2J" in text
+    assert "EXAMPLE\\u009b" in text
+    assert "TELEF\u00c3\\u0094NICA" in text
+    assert not {"\x1b", "\x94", "\x9b"} & set(text)

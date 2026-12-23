@@ -1,6 +1,7 @@
 """Turn a capture into a JSON summary and a terminal table."""
 
 import json
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -36,6 +37,7 @@ from hartography.walk import (
 SCHEMA_VERSION = 4
 
 MAX_OTHER_NAMES = 8
+UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp"})
 
 UNATTRIBUTED = {
     Attribution.NO_PREFIX: "unknown (no covering prefix)",
@@ -493,7 +495,9 @@ def _merge_line(organization: Organization) -> str:
     """
     names = organization.other_names
     more = f" and {len(names) - MAX_OTHER_NAMES} more" if len(names) > MAX_OTHER_NAMES else ""
-    return f"Borges merges into {organization.name}: {'; '.join(names[:MAX_OTHER_NAMES])}{more}"
+    return visible(
+        f"Borges merges into {organization.name}: {'; '.join(names[:MAX_OTHER_NAMES])}{more}"
+    )
 
 
 def format_providers(providers: ProviderReport) -> str:
@@ -959,6 +963,30 @@ def _percent(share: float | None) -> str:
     return "-" if share is None else f"{100 * share:.1f}"
 
 
+def visible(text: str) -> str:
+    r"""Write invisible and direction-changing characters as their code points.
+
+    They could hide text, reorder it, control the terminal or, for lone surrogates, make a file
+    impossible to write. Escaping HTML does not touch them.
+
+    Parameters
+    ----------
+    text : str
+        Untrusted text.
+
+    Returns
+    -------
+    str
+        The text with, for example, ``\u202e`` spelled out.
+    """
+    return "".join(
+        f"\\u{ord(character):04x}"
+        if unicodedata.category(character) in UNSAFE_CATEGORIES
+        else character
+        for character in text
+    )
+
+
 def _align(header: tuple[str, ...], rows: Sequence[tuple[str, ...]], numeric: set[str]) -> str:
     """Lay out a table with columns padded to their widest cell.
 
@@ -974,9 +1002,10 @@ def _align(header: tuple[str, ...], rows: Sequence[tuple[str, ...]], numeric: se
     Returns
     -------
     str
-        One line per row, columns separated by two spaces.
+        One line per row, columns separated by two spaces. Cells are written with
+        :func:`visible`.
     """
-    lines = [header, *rows]
+    lines = [header, *(tuple(visible(cell) for cell in row) for row in rows)]
     widths = [max(len(line[column]) for line in lines) for column in range(len(header))]
     return "\n".join(
         "  ".join(

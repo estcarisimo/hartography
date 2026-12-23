@@ -343,7 +343,7 @@ Resolvers were not compared, because fewer than two answered.
 <li>Organizations come from Borges, which merges networks by automatic signals and can join unrelated companies. It gives no country of registration.</li>
 {% endif %}
 {% if report.incomplete_registries %}
-<li>CAIDA's data names few organizations of these registries: {{ report.incomplete_registries | join(', ') | short(80) }}.</li>
+<li>CAIDA's data names few organizations of these registries{% if report.borges %}, so control can be unknown{% endif %}: {{ report.incomplete_registries | join(', ') | short(80) }}.</li>
 {% endif %}
 </ul>
 </section>
