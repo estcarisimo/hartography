@@ -22,7 +22,7 @@ from arro3.io import read_json, write_parquet
 from originet import Table
 
 from hartography.as2org import OrgSource, parse_release
-from hartography.borges import DATASET, MAPPING_FILE, RUN_FILE, Snapshot, parse_run
+from hartography.borges import DATASET, MAPPING_FILE, RUN_FILE, Snapshot, parse_index, parse_run
 from hartography.routing import RoutingData
 
 RELEASE_DAY = date(2026, 12, 1)
@@ -151,6 +151,21 @@ def write_borges_archive(root: Path, runs: Mapping[str, tuple[bytes, bytes]]) ->
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_bytes(borges_index(runs))
     write_borges_runs(root / DATASET / "resolve" / BORGES_REVISION, runs)
+
+
+def write_borges_cache(cache: Path, runs: Mapping[str, tuple[bytes, bytes]]) -> None:
+    """Fill a cache with the list of runs and the files of each run."""
+    cache.mkdir(parents=True)
+    (cache / "index.json").write_bytes(borges_index(runs))
+    for snapshot in parse_index(borges_index(runs), "synthetic"):
+        mapping, run = runs[snapshot.folder]
+        for name, digest, data in (
+            (MAPPING_FILE, snapshot.mapping_digest, mapping),
+            (RUN_FILE, snapshot.run_digest, run),
+        ):
+            path = cache / snapshot.folder / digest / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data)
 
 
 def write_borges_runs(directory: Path, runs: Mapping[str, tuple[bytes, bytes]]) -> None:

@@ -47,8 +47,8 @@ Its [`llms.txt`](https://estcarisimo.github.io/hartography/llms.txt) is the inde
 - 🧱 **Chromium Sandbox On**: in the container too. If the sandbox cannot start, the capture fails.
 - 🐳 **Container with Chromium**: built on the official Playwright for Python image, with the
   browser version tied to the Playwright version.
-- 🔒 **No Telemetry**: Hartography adds none of its own. It contacts the page's servers, CAIDA and the
-  DNS resolvers. Its [TLS probes](docs/tls.md) open extra connections to the page's HTTPS servers
+- 🔒 **No Telemetry**: Hartography adds none of its own. It contacts the page's servers, CAIDA, the
+  DNS resolvers and, with `--org-source borges`, Hugging Face. Its [TLS probes](docs/tls.md) open extra connections to the page's HTTPS servers
   unless you pass `--no-tls-probe`.
 
 <!-- site: install start -->

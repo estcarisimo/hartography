@@ -18,11 +18,10 @@ from routing_data import (
     PREFIXES_V4,
     PREFIXES_V6,
     as2org_release,
-    borges_index,
     borges_mapping,
     borges_run,
     synthetic_routing,
-    write_borges_runs,
+    write_borges_cache,
     write_pfx2as_cache,
 )
 
@@ -270,8 +269,7 @@ def test_load_routing_reads_borges_and_as2org(tmp_path: Path) -> None:
     (tmp_path / "as2org").mkdir()
     (tmp_path / "as2org" / "20261201.as-org2info.jsonl.gz").write_bytes(as2org_release())
     runs = {"2026-12": (borges_mapping(), borges_run())}
-    write_borges_runs(tmp_path / "borges", runs)
-    (tmp_path / "borges" / "index.json").write_bytes(borges_index(runs))
+    write_borges_cache(tmp_path / "borges", runs)
     routing = load_routing(tmp_path, offline=True, org_source=OrgSource.BORGES)
     sources = routing.sources()
     assert sources["as_to_organization"] == {

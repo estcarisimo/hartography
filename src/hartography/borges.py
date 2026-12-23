@@ -34,7 +34,12 @@ RUN_FILE = "export_summary.json"
 COLUMNS = ("group_id", "group_name", "primary_name", "asns")
 
 _FOLDER = re.compile(r"\d{4}-\d{2}")
+_DIGEST = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _PLACEHOLDER = re.compile(r"Multi-Source Group \(.*\)")
+
+
+class RunFormatError(RoutingDataError):
+    """A run whose files are not in the expected format."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,10 +102,11 @@ def load_borges(
 
     The list of runs is reused for six hours. A run is downloaded once and then read from the
     cache. Every file is checked against the digest that the archive lists, and downloaded again
-    if the cached one does not match. When the archive cannot be reached, the newest cached run
-    that matches its digests is used, with a warning and ``UpdateCheck.FAILED``. A new list
-    replaces the cached one only once a run of it is in the cache, so a failed download leaves the
-    cached run usable. AS2Org never replaces Borges.
+    if the cached one does not match. When the archive cannot be reached, or its newest
+    run cannot be read, the newest cached run that matches its digests is used, with a warning and
+    ``UpdateCheck.FAILED``. A new list replaces the cached one only once a run of it loads, and a
+    new version of a file never overwrites the old one, so the cached run stays usable. AS2Org
+    never replaces Borges.
 
     Parameters
     ----------
@@ -127,13 +133,13 @@ def load_borges(
     try:
         index = _published(cache_dir / "index.json")
         run = _newest_run(cache_dir, index.snapshots, day, offline=False)
-    except DownloadError as error:
+    except (DownloadError, RunFormatError) as error:
         try:
             run = _load_cached(cache_dir, day)
         except RoutingDataError:
             raise error from None
         logger.warning(
-            "could not check for a newer Borges run, using the cached one of %s: %s",
+            "could not get the newest Borges run, using the cached one of %s: %s",
             run.release,
             error,
         )
@@ -202,7 +208,11 @@ def _published(index: Path) -> Index:
         If the list cannot be downloaded or read.
     """
     if index.exists() and time.time() - index.stat().st_mtime < INDEX_MAX_AGE_SECONDS:
-        return Index(parse_index(_read(index), str(index)), None)
+        cached = _read(index)
+        try:
+            return Index(parse_index(cached, str(index)), None)
+        except RoutingDataError as error:
+            logger.warning("downloading the list of Borges runs again: %s", error)
     url = f"{HUB_URL}api/{DATASET}?blobs=true"
     data = download(url)
     try:
@@ -245,6 +255,12 @@ def parse_index(data: bytes, source: str) -> list[Snapshot]:
             for folder, _, name in [path.partition("/")]
             if name == MAPPING_FILE and _FOLDER.fullmatch(folder)
         ]
+        if not all(
+            _DIGEST.fullmatch(digest)
+            for snapshot in snapshots
+            for digest in (snapshot.mapping_digest, snapshot.run_digest)
+        ):
+            raise ValueError("a digest is not hexadecimal")
     except (ValueError, LookupError, TypeError) as error:
         raise RoutingDataError(
             f"{source} does not describe the Borges archive ({type(error).__name__}: {error})"
@@ -300,6 +316,8 @@ def _file(
 ) -> bytes | None:
     """Return a file of a run whose content matches its digest.
 
+    The cache keeps each version of a file in a folder named after its digest.
+
     Parameters
     ----------
     cache_dir : pathlib.Path
@@ -324,7 +342,7 @@ def _file(
         If the file cannot be read, downloaded or stored, or the download does not match its
         digest.
     """
-    path = cache_dir / snapshot.folder / name
+    path = cache_dir / snapshot.folder / digest / name
     if path.exists():
         data = _read(path)
         if _matches(data, digest):
@@ -406,13 +424,13 @@ def _run_day(data: bytes, source: str) -> date:
 
     Raises
     ------
-    RoutingDataError
+    RunFormatError
         If the file does not say it.
     """
     try:
         return datetime.fromisoformat(json.loads(data)["generated_at"]).date()
     except (ValueError, LookupError, TypeError) as error:
-        raise RoutingDataError(f"{source} has no date ({type(error).__name__}: {error})") from error
+        raise RunFormatError(f"{source} has no date ({type(error).__name__}: {error})") from error
 
 
 def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations:
@@ -435,7 +453,7 @@ def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations
 
     Raises
     ------
-    RoutingDataError
+    RunFormatError
         If the file is not in the expected format or has no AS numbers.
     """
     location = snapshot.url(MAPPING_FILE)
@@ -461,7 +479,7 @@ def parse_run(data: bytes, run_day: date, snapshot: Snapshot) -> AsOrganizations
                 repeated.add(asn)
             organizations[asn] = organization
     if not organizations:
-        raise RoutingDataError(f"{location} has no AS numbers")
+        raise RunFormatError(f"{location} has no AS numbers")
     if repeated:
         logger.warning(
             "the Borges run of %s has %d AS numbers in more than one organization; they will read "
@@ -513,7 +531,7 @@ def _rows(data: bytes, source: str) -> list[tuple[list[str], list[str], str, lis
 
     Raises
     ------
-    RoutingDataError
+    RunFormatError
         If the file is not Parquet, or lacks a column or an identifier.
     """
     try:
@@ -522,9 +540,9 @@ def _rows(data: bytes, source: str) -> list[tuple[list[str], list[str], str, lis
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException as error:
-        raise RoutingDataError(
+        raise RunFormatError(
             f"{source} is not a valid Borges mapping ({type(error).__name__}: {error})"
         ) from error
     if any(None in row[:2] or None in row[3:] or not row[0] for row in rows):
-        raise RoutingDataError(f"{source} has organizations without an identifier or AS numbers")
+        raise RunFormatError(f"{source} has organizations without an identifier or AS numbers")
     return rows

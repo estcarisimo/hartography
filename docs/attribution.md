@@ -105,8 +105,9 @@ available snapshots are checked again:
   `--no-routing` captures without it.
 
 The files of Borges are checked against the digests that Hugging Face lists for them. A cached file
-that does not match is downloaded again. If it cannot be, Hartography leaves that run out, with a
-warning, and uses an older cached run or fails. CAIDA publishes no current checksums.
+that does not match is downloaded again. If the newest run cannot be downloaded or read, Hartography
+uses the newest intact run in the cache, with a warning and `update_check` as `failed`. If there is
+none, it fails. CAIDA publishes no current checksums.
 
 ## Gaps in AS2Org
 

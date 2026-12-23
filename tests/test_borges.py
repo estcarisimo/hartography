@@ -46,6 +46,11 @@ def archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         yield root
 
 
+def _cached(cache: Path, folder: str) -> Path:
+    digest = hashlib.sha256(RUNS[folder][0]).hexdigest()
+    return cache / folder / digest / MAPPING_FILE
+
+
 def _age_index(cache: Path) -> None:
     moment = time.time() - INDEX_MAX_AGE_SECONDS - 60
     os.utime(cache / "index.json", (moment, moment))
@@ -137,6 +142,12 @@ def test_parse_index_lists_the_runs_newest_first() -> None:
             b'{"sha": "0", "siblings": [{"rfilename": "2026-12/%s"}]}' % MAPPING_FILE.encode(),
             "does not describe",
         ),
+        (
+            borges_index(RUNS).replace(
+                hashlib.sha256(RUNS["2026-12"][0]).hexdigest().encode(), b"../../outside"
+            ),
+            "a digest is not hexadecimal",
+        ),
     ],
 )
 def test_parse_index_rejects_what_is_not_the_archive(data: bytes, message: str) -> None:
@@ -186,7 +197,7 @@ def test_load_uses_the_cached_run_when_the_archive_is_down(
     with caplog.at_level(logging.WARNING, logger="hartography"):
         run = load_borges(cache)
     assert (run.release, run.update_check) == (BORGES_DAY, UpdateCheck.FAILED)
-    assert "could not check for a newer Borges run" in caplog.text
+    assert "could not get the newest Borges run" in caplog.text
     with pytest.raises(DownloadError):
         load_borges(tmp_path / "empty")
 
@@ -207,7 +218,7 @@ def test_load_checks_the_cache_against_the_listed_digest(
 ) -> None:
     cache = tmp_path / "cache"
     load_borges(cache)
-    path = cache / "2026-12" / MAPPING_FILE
+    path = _cached(cache, "2026-12")
     path.write_bytes(RUNS["2025-09"][0])
     with pytest.raises(RoutingDataError, match="no usable Borges run"):
         load_borges(cache, offline=True)
@@ -225,7 +236,7 @@ def test_a_damaged_run_does_not_hide_an_older_one(
     cache = tmp_path / "cache"
     load_borges(cache)
     load_borges(cache, day=date(2025, 10, 1))
-    (cache / "2026-12" / MAPPING_FILE).write_bytes(b"damaged")
+    _cached(cache, "2026-12").write_bytes(b"damaged")
     assert load_borges(cache, offline=True).release == date(2025, 9, 29)
     monkeypatch.setattr("hartography.borges.HUB_URL", NOWHERE)
     run = load_borges(cache)
@@ -233,12 +244,17 @@ def test_a_damaged_run_does_not_hide_an_older_one(
 
 
 @pytest.mark.behaviour
-def test_a_failed_download_leaves_the_cached_run_usable(archive: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("mapping", [None, b"not Parquet"])
+def test_a_bad_new_version_leaves_the_cached_run_usable(
+    archive: Path, tmp_path: Path, mapping: bytes | None
+) -> None:
     cache = tmp_path / "cache"
     run = load_borges(cache)
     listed = (cache / "index.json").read_bytes()
-    republished = {**RUNS, "2026-12": (RUNS["2025-09"][0], RUNS["2026-12"][1])}
-    (archive / "api" / DATASET).write_bytes(borges_index(republished))
+    republished = {**RUNS, "2026-12": (mapping or RUNS["2025-09"][0], borges_run("2026-12-20"))}
+    write_borges_archive(archive, republished)
+    if mapping is None:
+        (archive / DATASET / "resolve" / BORGES_REVISION / "2026-12" / MAPPING_FILE).unlink()
     _age_index(cache)
     after = load_borges(cache)
     assert (after.organizations, after.update_check) == (run.organizations, UpdateCheck.FAILED)
@@ -254,7 +270,7 @@ def test_load_rejects_a_download_that_does_not_match_its_digest(
     served.write_bytes(RUNS["2025-09"][0])
     with pytest.raises(DownloadError, match="does not match the digest"):
         load_borges(tmp_path / "cache")
-    assert not (tmp_path / "cache" / "2026-12" / MAPPING_FILE).exists()
+    assert not list((tmp_path / "cache").rglob(MAPPING_FILE))
 
 
 @pytest.mark.behaviour
@@ -275,6 +291,15 @@ def test_load_does_not_cache_what_is_not_the_archive(archive: Path, tmp_path: Pa
     with pytest.raises(DownloadError, match="does not describe the Borges archive"):
         load_borges(tmp_path / "cache")
     assert not (tmp_path / "cache" / "index.json").exists()
+
+
+@pytest.mark.behaviour
+def test_load_downloads_a_damaged_list_again(archive: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    run = load_borges(cache)
+    (cache / "index.json").write_bytes(b"{")
+    assert load_borges(cache) == run
+    assert (cache / "index.json").read_bytes() == borges_index(RUNS)
 
 
 @pytest.mark.behaviour
