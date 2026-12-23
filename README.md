@@ -21,7 +21,7 @@ papers came from the original tools, not from this package.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/estcarisimo/hartography/blob/main/LICENSE)
 <!-- site: badges end -->
 
-> **Status: alpha (0.1.0).** Capture works: the HAR, the server IP of every request with its
+> **Status: alpha (0.1.1).** Capture works: the HAR, the server IP of every request with its
 > AS number and organization, the DNS records of every host, and the TLS certificate of every
 > HTTPS host. A [one-page report](docs/report.md) sums it up; see [CHANGELOG.md](https://github.com/estcarisimo/hartography/blob/main/CHANGELOG.md).
 
@@ -273,7 +273,7 @@ papers its method follows. GitHub's "Cite this repository" button reads
   author  = {Carisimo, Esteban},
   title   = {Hartography},
   year    = {2026},
-  version = {0.1.0},
+  version = {0.1.1},
   url     = {https://github.com/estcarisimo/hartography}
 }
 
