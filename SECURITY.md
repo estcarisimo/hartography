@@ -38,6 +38,7 @@ before public disclosure.
   to a temporary directory that only the current user can read, and deleted when the capture
   ends or fails; a process killed with `SIGKILL` can leave it there. The user name and the
   password of a URL are removed from request URLs, `redirectURL`, page titles and the other headers.
+  `docs/output.md` lists the passwords that this step misses in titles and in some headers.
   Paths, query strings and the rest of those headers are kept as they are, so a token in a query
   string or in a custom header stays in the HAR.
 - Unless `--no-routing` or `--routing-offline` is given, `hartography capture` also downloads

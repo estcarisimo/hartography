@@ -292,8 +292,8 @@ def test_strip_userinfo_changes_only_the_host_part(url: str, expected: str) -> N
     ("name", "value", "expected"),
     [
         ("Location", "//u:p@a.test/?next=//v:q@b.test/", "//a.test/?next=//v:q@b.test/"),
-        ("REFERER", "https://u:p@a.test/b?q=1", "https://a.test/b?q=1"),
-        ("content-location", "https://u:p@a.test/b", "https://a.test/b"),
+        ("REFERER", "https://u:p@a.test/?n=//v:q@b.test/", "https://a.test/?n=//v:q@b.test/"),
+        ("content-location", "//u:p@a.test/?n=//v:q@b.test/", "//a.test/?n=//v:q@b.test/"),
         ("Refresh", "0;url=https://u:p@a.test/b?q=1", "0;url=https://a.test/b?q=1"),
         ("Link", "<https://u:p@a.test/x>, <//v:q@b.test>", "<https://a.test/x>, <//b.test>"),
         ("Report-To", r'{"url":"https:\/\/u:p@a.test\/r"}', r'{"url":"https:\/\/a.test\/r"}'),
