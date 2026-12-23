@@ -200,6 +200,19 @@ def test_an_error_page_behind_a_password_url_does_not_show_it(tmp_path: Path) ->
 
 
 @pytest.mark.behaviour
+@pytest.mark.parametrize("prefix", ["http:/\t/", "/\t/", "ht\ttp://", "\x01http://"])
+def test_a_location_with_characters_that_browsers_ignore_hides_no_password(
+    tmp_path: Path, prefix: str
+) -> None:
+    har_path = tmp_path / "page.har"
+    pages = {"/": Page(302, location=f"{prefix}{URL_SITE_HOST}/end"), "/end": Page(200, "end")}
+    with serve_pages(pages) as url:
+        result = capture(url, har_path, settle=0)
+    assert result.final_url == f"{url}end"
+    assert URL_PASSWORD not in har_path.read_text()
+
+
+@pytest.mark.behaviour
 def test_requests_made_while_the_capture_ends_do_not_cost_an_address(tmp_path: Path) -> None:
     har_path = tmp_path / "page.har"
 

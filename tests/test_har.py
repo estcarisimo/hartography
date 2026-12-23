@@ -273,6 +273,11 @@ def test_sanitize_removes_cookies_credentials_and_post_data() -> None:
         ("https:\\\\user:secret@a.test/", "https:\\\\a.test/"),
         ("https:user:secret@a.test/", "https:a.test/"),
         ('https://user:se cr"et@a.test/', "https://a.test/"),
+        ("http:/\t/user:secret@a.test/b", "http://a.test/b"),
+        ("/\t/user:secret@a.test/b", "//a.test/b"),
+        ("ht\ttp://us\ter:secret@a.test/b", "http://a.test/b"),
+        ("\x01 http://user:secret@a.test/b", "http://a.test/b"),
+        (" https://a.test/\tb", " https://a.test/\tb"),
         ("https://a.test/@user/b@c", "https://a.test/@user/b@c"),
         ("https://a.test?mail=b@c.test", "https://a.test?mail=b@c.test"),
         ("https://a.test/?next=https://u:p@b.test/", "https://a.test/?next=https://u:p@b.test/"),
@@ -300,6 +305,9 @@ def test_strip_userinfo_changes_only_the_host_part(url: str, expected: str) -> N
         ("From", "someone@a.test", "someone@a.test"),
         ("Link", "<https://a.test/npm/pkg@1.0/x.js>", "<https://a.test/npm/pkg@1.0/x.js>"),
         ("Link", "<https://a.test//@scope/x.js>", "<https://a.test//@scope/x.js>"),
+        ("Link", "<https://a.test/b//logo@2x.png>", "<https://a.test/b//logo@2x.png>"),
+        ("X-Next", "///u:p@a.test/b", "///a.test/b"),
+        ("X-Next", "app://u:p@a.test/b", "app://a.test/b"),
     ],
 )
 def test_sanitize_strips_the_urls_in_headers(name: str, value: str, expected: str) -> None:

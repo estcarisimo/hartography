@@ -17,12 +17,13 @@ details are kept. Hartography adds the server IP and the TLS details of a respon
 [Playwright leaves them out](attribution.md#where-the-address-comes-from).
 
 > **Before you share a HAR, look through it.** Paths, query strings and custom headers are kept, so a
-> token that a site puts in a query string or in a header such as `X-Api-Key` is still there. A query
-> string can also hold another URL with its password.
+> token that a site puts in a query string or in a header such as `X-Api-Key` is still there. A path or
+> a query string can also hold another URL with its password.
 >
 > In page titles, and in headers other than `Location`, `Content-Location` and `Referer`, Hartography
-> looks for URLs inside the text. A password with an unencoded space, `"`, `<` or `>` stays there. If
-> an `@` follows a URL's host without a space or a slash between them, as in
+> looks for URLs inside the text. A password stays there if it has an unencoded space, tab, `"`, `<` or
+> `>`, or if the URL has no slashes after its scheme, as in `https:user:password@example.com`. If an
+> `@` follows a URL's host without a space or a slash between them, as in
 > `https://a.example,me@b.example`, the text before the `@` is removed too.
 
 ## `<host>.summary.json`

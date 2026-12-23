@@ -17,12 +17,16 @@ SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization",
 URL_HEADERS = frozenset({"content-location", "location", "referer"})
 
 URL_USERINFO = re.compile(
-    r"\A(\s*(?:(?:https?|wss?|ftp):[/\\]*|(?:[a-z][a-z0-9+.-]*:)?[/\\]{2,}))[^/\\?#]+@",
-    re.IGNORECASE,
+    r"\A((?:https?|wss?|ftp):[/\\]*|(?:[a-z][a-z0-9+.-]*:)?[/\\]{2,})[^/\\?#]+@", re.IGNORECASE
 )
 
+IGNORED_BEFORE_A_URL = "".join(map(chr, range(0x21)))
+
+IGNORED_IN_A_URL = str.maketrans("", "", "\t\n\r")
+
 USERINFO_IN_TEXT = re.compile(
-    r"((?:https?|wss?|ftp):[/\\]+|[/\\]{2})[^/\\?#\s\"<>]+@", re.IGNORECASE
+    r"((?:https?|wss?|ftp):[/\\]+|(?:\A|(?<=[\s\"'<>=:,;(\[{|]))[/\\]{2,})[^/\\?#\s\"<>]+@",
+    re.IGNORECASE,
 )
 
 
@@ -137,15 +141,19 @@ def strip_userinfo(url: str) -> str:
     ----------
     url : str
         A URL, absolute or relative, as a browser or a server wrote it. Browsers read a backslash
-        as a slash, and need no slashes after ``http:``.
+        as a slash, need no slashes after ``http:``, and ignore tabs, line breaks, and the spaces
+        and control characters before a URL.
 
     Returns
     -------
     str
-        The URL without what is before the ``@`` of its host. The rest stays as it was, also a
-        URL inside its query string.
+        The URL without what is before the ``@`` of its host and without the characters that
+        browsers ignore. The rest stays as it was, also a URL inside its query string. A URL
+        without a user name or a password is returned unchanged.
     """
-    return URL_USERINFO.sub(r"\1", url)
+    read = url.lstrip(IGNORED_BEFORE_A_URL).translate(IGNORED_IN_A_URL)
+    stripped, found = URL_USERINFO.subn(r"\1", read)
+    return stripped if found else url
 
 
 def _strip_userinfo_in_text(text: str) -> str:
@@ -159,7 +167,8 @@ def _strip_userinfo_in_text(text: str) -> str:
     Returns
     -------
     str
-        The text without what is between ``//`` and the ``@`` of a host.
+        The text without what is between ``//`` and the ``@`` of a host. A ``//`` inside a path
+        does not start a host.
     """
     return USERINFO_IN_TEXT.sub(r"\1", text)
 
