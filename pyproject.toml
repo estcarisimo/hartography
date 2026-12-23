@@ -1,6 +1,6 @@
 [project]
 name = "hartography"
-version = "0.1.0"
+version = "0.1.1"
 description = "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
 dynamic = ["readme"]
 requires-python = ">=3.12"

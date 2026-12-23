@@ -5,7 +5,7 @@ Read this before changing anything. `CLAUDE.md` includes this file.
 ## What this is
 
 A Python CLI that loads a website in headless Chromium (Playwright), captures its HAR, and
-reports where it is hosted. It is alpha, at 0.1.0: `--version`, `doctor` and `capture` (with AS,
+reports where it is hosted. It is alpha, at 0.1.1: `--version`, `doctor` and `capture` (with AS,
 organization, provider, control and DNS lookups, TLS probes and an opt-in walk of internal pages)
 and `report` exist.
 
