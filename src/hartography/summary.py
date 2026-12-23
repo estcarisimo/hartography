@@ -1,7 +1,7 @@
 """Turn a capture into a JSON summary and a terminal table."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -12,6 +12,7 @@ from hartography.capture import CaptureResult
 from hartography.control import Control, ControlReport, ControlVerdict, CountrySource, UnknownReason
 from hartography.dns import CONCLUSIVE, DnsReport, HostDns, dns_record, sources_record
 from hartography.har import HostSummary
+from hartography.lookups import LookupAddress, LookupSource
 from hartography.providers import ProviderBasis, ProviderReport, ProviderShare
 from hartography.routing import (
     AddressOrigin,
@@ -32,10 +33,9 @@ from hartography.walk import (
     display_url,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 UNATTRIBUTED = {
-    Attribution.UNKNOWN_ORGANIZATION: "unknown (AS without organization)",
     Attribution.NO_PREFIX: "unknown (no covering prefix)",
     Attribution.NO_ADDRESS: "unknown (no server address)",
 }
@@ -82,6 +82,7 @@ def build_summary(
     tls: TlsReport | None = None,
     providers: ProviderReport | None = None,
     control: ControlReport | None = None,
+    lookups: Mapping[str, Sequence[LookupAddress]] | None = None,
 ) -> dict[str, Any]:
     """Return the JSON-ready summary of one capture.
 
@@ -101,6 +102,9 @@ def build_summary(
         CDN or cloud of every request, or ``None`` without ``routing``.
     control : ControlReport or None, default None
         Who controls the network behind every request, or ``None`` without ``routing``.
+    lookups : Mapping of str to Sequence of LookupAddress, or None, default None
+        Origins of the addresses that DNS and the TLS probes gave for each host, or ``None``
+        without ``routing``.
 
     Returns
     -------
@@ -111,8 +115,8 @@ def build_summary(
         control category, the DNS resolvers, how the TLS probes were made and one record per
         host. ``walk`` describes the pages visited, or is ``None`` if links were not followed;
         everything else adds up the requests of every page. Times are ISO 8601 in UTC. Without
-        ``routing``, ``dns``, ``tls``, ``providers`` or ``control``, the fields that depend on it
-        are ``None``.
+        ``routing``, ``dns``, ``tls``, ``providers``, ``control`` or ``lookups``, the fields that
+        depend on it are ``None``.
     """
     return {
         "schema": SCHEMA_VERSION,
@@ -132,7 +136,11 @@ def build_summary(
         "control": control.to_records() if control else None,
         "dns": sources_record(dns) if dns else None,
         "tls_probes": tls.to_record() if tls else None,
-        "hosts": [_host_record(host, routing, dns, tls, providers, control) for host in hosts],
+        "hosts": [
+            _host_record(host, routing, dns, tls, providers, control)
+            | {"lookup_addresses": _lookup_records(lookups[host.host]) if lookups else None}
+            for host in hosts
+        ],
     }
 
 
@@ -174,6 +182,25 @@ def _origin_record(origin: AddressOrigin) -> dict[str, Any]:
     record["organizations"] = [asdict(organization) for organization in origin.organizations]
     record["asns_without_organization"] = list(origin.asns_without_organization)
     return record
+
+
+def _lookup_records(addresses: Iterable[LookupAddress]) -> list[dict[str, Any]]:
+    """Return the addresses that DNS and the TLS probes gave for a host as JSON-ready dicts.
+
+    Parameters
+    ----------
+    addresses : Iterable of LookupAddress
+        The addresses to convert.
+
+    Returns
+    -------
+    list of dict
+        The fields of each origin, and ``sources``.
+    """
+    return [
+        _origin_record(address.origin) | {"sources": [source.value for source in address.sources]}
+        for address in addresses
+    ]
 
 
 def _host_record(
@@ -418,6 +445,7 @@ def format_shares(shares: list[OrganizationShare]) -> str:
                     else f"{organization.name} [{organization.org_id}]"
                     for organization in share.organizations
                 ],
+                [system.asn for system in share.ases],
             ),
             " / ".join(
                 organization.registration_country or "?" for organization in share.organizations
@@ -576,6 +604,55 @@ def format_dns(dns: DnsReport) -> str:
     return _align(header, [_dns_cells(host) for host in dns.hosts.values()], numeric=set())
 
 
+def format_lookups(
+    hosts: Iterable[HostSummary], lookups: Mapping[str, Sequence[LookupAddress]]
+) -> str:
+    """Return the ASes that Hartography's lookups give for the hosts without a server address.
+
+    Parameters
+    ----------
+    hosts : Iterable of HostSummary
+        Per-host summary of the HAR.
+    lookups : Mapping of str to Sequence of LookupAddress
+        Origins of the addresses that DNS and the TLS probes gave for each host.
+
+    Returns
+    -------
+    str
+        A line that says what the table is, and columns HOST, AS BY DNS and AS BY TLS PROBE,
+        separated by two spaces. Addresses that no prefix covers come last in a cell. Empty if
+        there is no such host, or no lookup gave an address for it.
+    """
+    rows = [
+        (
+            host.host,
+            *(
+                _first_cell(
+                    tuple(
+                        dict.fromkeys(
+                            _origin_label(address.origin)
+                            for address in sorted(
+                                lookups[host.host], key=lambda item: item.origin.origins is None
+                            )
+                            if source in address.sources
+                        )
+                    )
+                )
+                for source in (LookupSource.DNS, LookupSource.TLS_PROBE)
+            ),
+        )
+        for host in hosts
+        if lookups[host.host] and not host.server_ips
+    ]
+    if not rows:
+        return ""
+    return (
+        "Chromium reported no server address for these hosts. These ASes come from Hartography's "
+        "own lookups and count in no share:\n"
+        + _align(("HOST", "AS BY DNS", "AS BY TLS PROBE"), rows, numeric=set())
+    )
+
+
 def format_resolvers(dns: DnsReport) -> str:
     """Return the DNS resolvers in one line.
 
@@ -713,6 +790,7 @@ def _origin_cells(host: HostSummary, routing: RoutingReport) -> tuple[str, str]:
                     _label(
                         attribute(origin),
                         [organization.name for organization in origin.organizations],
+                        [system.asn for system in origin.ases],
                     )
                     for origin in origins
                 )
@@ -721,7 +799,47 @@ def _origin_cells(host: HostSummary, routing: RoutingReport) -> tuple[str, str]:
     )
 
 
-def _label(attribution: Attribution, names: list[str]) -> str:
+def _origin_label(origin: AddressOrigin) -> str:
+    """Return the ASes and organizations behind one address.
+
+    Parameters
+    ----------
+    origin : AddressOrigin
+        Origin of the address.
+
+    Returns
+    -------
+    str
+        For example ``"AS64496 Example CDN, Inc."``, or why there is no AS.
+    """
+    label = _label(
+        attribute(origin),
+        [organization.name for organization in origin.organizations],
+        [system.asn for system in origin.ases],
+    )
+    named = origin.origins is not None and not origin.asns_without_organization
+    ases = " / ".join(f"AS{system.asn}" for system in origin.ases)
+    return f"{ases} {label}" if named else label
+
+
+def unnamed_label(asns: Iterable[int]) -> str:
+    """Return the text that stands for ASes whose organization is unknown.
+
+    Parameters
+    ----------
+    asns : Iterable of int
+        The AS numbers. If several originate a prefix, one without an organization is enough
+        for the organization to be unknown.
+
+    Returns
+    -------
+    str
+        For example ``"AS64501 (unknown organization)"``.
+    """
+    return f"{' / '.join(f'AS{asn}' for asn in asns)} (unknown organization)"
+
+
+def _label(attribution: Attribution, names: list[str], asns: list[int]) -> str:
     """Return the text that stands for an attribution.
 
     Parameters
@@ -730,12 +848,17 @@ def _label(attribution: Attribution, names: list[str]) -> str:
         What the traffic is attributed to.
     names : list of str
         Names of the organizations involved.
+    asns : list of int
+        The ASes involved.
 
     Returns
     -------
     str
-        The names joined with ``" / "``, or why the organization is unknown.
+        The names joined with ``" / "``, the AS numbers if the organization is unknown, or why
+        there is no AS.
     """
+    if attribution is Attribution.UNKNOWN_ORGANIZATION:
+        return unnamed_label(asns)
     return UNATTRIBUTED.get(attribution) or " / ".join(names)
 
 

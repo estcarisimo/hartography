@@ -21,6 +21,7 @@ from hartography.report import (
     MAX_HOSTS,
     MAX_ROWS,
     MAX_SHARES,
+    LookupRow,
     Report,
     ReportError,
     ShareRow,
@@ -237,12 +238,13 @@ def test_the_unknown_part_leads_when_it_is_the_largest(tmp_path: Path) -> None:
     )
     report = _report(tmp_path, servers, country=None)
     assert report.headline.subject == ""
-    assert report.headline.text == "It is not known who served 91.0% of the page's bytes."
-    assert report.headline.detail.startswith("The largest known organization, Organización")
+    assert report.headline.text == "It is not known who served 51.0% of the page's bytes."
+    assert report.headline.detail == (
+        "The largest known network, AS64501 (unknown organization), served 40.0%."
+    )
     assert report.organizations is not None
     assert report.organizations[-1].detail == (
-        "no covering prefix: 1 request; AS without an organization: 1 request; "
-        "no server address: 1 request"
+        "no covering prefix: 1 request; no server address: 1 request"
     )
     assert report.providers is not None
     assert "Example CDN suggested: 1 request" in report.providers[-1].detail
@@ -326,7 +328,7 @@ def test_stale_data_and_incomplete_registries_are_reported(tmp_path: Path) -> No
         ("not json", "is not a JSON file"),
         ("[]", "is not a Hartography summary"),
         ("{}", "is not a Hartography summary"),
-        ('{"schema": 3}', "has schema 3, and hartography"),
+        ('{"schema": 4}', "has schema 4, and hartography"),
         ('{"schema": "1"}', "has schema '1'"),
         ('{"schema": 1}', "is not a complete summary (KeyError"),
         ('{"schema": 1, "url": "http://[", "final_url": ""}', "is not a complete summary (Value"),
@@ -477,3 +479,109 @@ def test_a_schema_2_walk_without_the_cdn_cgi_count_is_read(tmp_path: Path) -> No
     report = load_report(path)
     assert report.walk is not None
     assert not [note for note in report.walk.skipped if "cdn-cgi" in note]
+
+
+UNNAMED = "AS64501 (unknown organization)"
+
+
+@pytest.mark.behaviour
+@pytest.mark.parametrize("status", [200, 404, 503])
+def test_an_as_without_an_organization_is_named_by_its_number(tmp_path: Path, status: int) -> None:
+    servers = (
+        Server("www.example.test", "203.0.113.130", (4000,)),
+        Server("cdn.example.test", "192.0.2.10", (1000,)),
+    )
+    report = _report(tmp_path, servers, page_status=status)
+    assert report.headline.subject == UNNAMED
+    assert report.organizations is not None
+    assert [(row.name, row.requests, row.identified) for row in report.organizations] == [
+        (UNNAMED, 1, True),
+        ("Example CDN, Inc.", 1, True),
+        ("Unknown", 0, False),
+    ]
+    assert [row.network for row in report.hosts.items] == [UNNAMED, "AS64496 Example CDN, Inc."]
+
+
+@pytest.mark.behaviour
+def test_an_unknown_control_names_the_networks_behind_it(tmp_path: Path) -> None:
+    summary = make_summary(tmp_path, (Server("www.example.test", "192.0.2.10"),))
+    summary["control"][0].update(control="unknown", unknown_reason="registration_country_unknown")
+    rows = build_report(summary, SOURCE).control
+    assert rows is not None
+    assert rows[-1].detail == "registration country unknown (Example CDN): 1 request"
+
+
+@pytest.mark.behaviour
+def test_a_page_without_bytes_still_names_who_answered(tmp_path: Path) -> None:
+    report = _report(tmp_path, (Server("www.example.test", "203.0.113.130", (0,)),))
+    assert report.headline.text == "Chromium received no bytes for the page."
+    assert report.headline.detail == f"{UNNAMED} answered 1 of 1 request."
+
+
+@pytest.mark.behaviour
+def test_a_host_without_a_server_address_shows_what_the_lookups_found(tmp_path: Path) -> None:
+    dead = Server("dead.example.test", None, (), failed=2)
+    summary = make_summary(tmp_path, (*ORDINARY[:2], dead))
+    records = {host["host"]: host for host in summary["hosts"]}
+    origin = records["cdn.example.test"]["addresses"][0]
+    records["dead.example.test"]["lookup_addresses"] = [
+        origin | {"sources": ["dns", "tls_probe"]},
+        origin
+        | {
+            "origins": "64501",
+            "ases": [{"asn": 64501, "name": None}],
+            "organizations": [],
+            "asns_without_organization": [64501],
+            "sources": ["dns"],
+        },
+    ]
+    report = build_report(summary, SOURCE)
+    assert report.lookups is not None
+    assert report.lookups.items == (
+        LookupRow("dead.example.test", "AS64496 Example CDN, Inc. +1 more"),
+    )
+    assert report.organizations is not None
+    assert sum(row.requests for row in report.organizations) == 7
+    summary["schema"] = 2
+    assert build_report(summary, SOURCE).lookups is None
+
+
+@pytest.mark.behaviour
+def test_an_address_without_a_prefix_does_not_hide_an_as(tmp_path: Path) -> None:
+    blocked = Server(
+        "dead.example.test", None, (), failed=1, answers=("203.0.113.200", "192.0.2.10")
+    )
+    report = _report(tmp_path, (*ORDINARY[:1], blocked))
+    assert report.lookups is not None
+    (row,) = report.lookups.items
+    assert row.network == "AS64496 Example CDN, Inc. +1 more"
+
+
+@pytest.mark.behaviour
+def test_unrelated_ases_of_an_older_summary_are_not_one_network(tmp_path: Path) -> None:
+    servers = (
+        Server("www.example.test", "203.0.113.130", (6000,)),
+        Server("cdn.example.test", "192.0.2.10", (4000,)),
+    )
+    summary = make_summary(tmp_path, servers)
+    summary["schema"] = 2
+    alone = build_report(summary, SOURCE)
+    assert alone.headline.subject == UNNAMED
+    summary["organizations"][0]["ases"].append({"asn": 64511, "name": None})
+    report = build_report(summary, SOURCE)
+    assert report.headline.subject == ""
+    assert report.headline.text == "It is not known who served 60.0% of the page's bytes."
+    assert report.organizations is not None
+    assert [(row.name, row.identified) for row in report.organizations] == [
+        ("Example CDN, Inc.", True),
+        ("Unknown", False),
+    ]
+    assert "no organization for AS64501, AS64511" in report.organizations[-1].detail
+
+
+@pytest.mark.behaviour
+def test_hosts_that_no_lookup_found_have_no_table(tmp_path: Path) -> None:
+    dead = Server("dead.example.test", None, (), failed=1)
+    report = _report(tmp_path, (*ORDINARY[:1], dead), dns=False, tls=False)
+    assert report.lookups is not None
+    assert report.lookups.items == ()

@@ -17,7 +17,7 @@ one row of the organization table, so the shares add up to 100 % (before roundin
 | --- | --- | --- |
 | `organization` | All origin ASes of the prefix belong to one organization | Its name |
 | `multiple_organizations` | The origin ASes belong to different organizations | All the names, joined with `/` |
-| `unknown_organization` | AS2Org names no organization for some origin AS | `unknown (AS without organization)` |
+| `unknown_organization` | AS2Org names no organization for some origin AS | Its AS numbers, such as `AS64501 (unknown organization)`. Each set of origin ASes has its own row |
 | `no_prefix` | No prefix in the snapshot covers the address | `unknown (no covering prefix)` |
 | `no_address` | The HAR has no server address for the request | `unknown (no server address)` |
 
@@ -25,6 +25,28 @@ A prefix that several ASes announce keeps CAIDA's notation (`64498_64499`, or `6
 AS set). CAIDA does not rank those ASes, so Hartography does not pick one. Organizations are told
 apart by their AS2Org identifier, not by name: two that share a name stay in separate rows and
 show the identifier.
+
+An error response counts like any other. A 404 or a 503 came from a server, so its address, AS and
+organization are in the tables.
+
+## Where the address comes from
+
+The address is `serverIPAddress` in the HAR. Playwright writes it only when a request finishes. If a
+response was cut, aborted or still open when the capture ended, Hartography reads the address with
+Playwright's `response.server_addr()` and adds it to the HAR. Both values come from the same Chromium
+event for the same response.
+
+A request that got no response has no address: the name did not resolve, the connection was refused or
+reset, the TLS handshake failed, or something blocked the request. It counts as failed and is in no
+share. If Chromium reported no address for a host and Hartography found one by itself, a separate
+table shows its AS:
+
+| Column | Whose address |
+| --- | --- |
+| `AS BY DNS` | The A and AAAA answers of [every resolver](dns.md) |
+| `AS BY TLS PROBE` | The server of [Hartography's own TLS handshake](tls.md) |
+
+They say where the host probably is, not who answered Chromium. They are in no share.
 
 ## Country and names
 
@@ -49,7 +71,7 @@ checked again:
 ## Gaps in AS2Org
 
 Some AS2Org releases lack a whole registry: those of July and August 2026 have no organization for
-any LACNIC AS number. Hartography warns when a release has none for at least half of a registry's
+any LACNIC AS number. Those ASes are shown by their number. Hartography warns when a release has none for at least half of a registry's
 AS numbers and records it under `incomplete_registries`.
 
 CAIDA has published AS2Org in the format Hartography reads every month since September 2024, and less

@@ -32,6 +32,7 @@ from hartography.dns import (
     parse_resolver,
 )
 from hartography.har import load_har, summarize
+from hartography.lookups import locate_lookups
 from hartography.providers import identify_providers
 from hartography.render import print_pdf, render_html
 from hartography.report import ReportError, file_stem, load_report
@@ -41,6 +42,7 @@ from hartography.summary import (
     build_summary,
     format_control,
     format_dns,
+    format_lookups,
     format_page_status,
     format_probes,
     format_providers,
@@ -416,7 +418,14 @@ def capture_command(
         if routing
         else None
     )
-    write_summary(build_summary(result, hosts, routing, dns, tls, providers, control), summary_path)
+    lookups = (
+        locate_lookups(routing_data, [host.host for host in hosts], dns, tls)
+        if routing_data
+        else None
+    )
+    write_summary(
+        build_summary(result, hosts, routing, dns, tls, providers, control, lookups), summary_path
+    )
     total_requests = sum(host.requests for host in hosts)
     total_failed = sum(host.failed_requests for host in hosts)
     total_bytes = sum(host.transfer_bytes for host in hosts)
@@ -444,6 +453,9 @@ def capture_command(
         typer.echo("")
     if dns:
         typer.echo(format_dns(dns))
+        typer.echo("")
+    if lookups and (unanswered := format_lookups(hosts, lookups)):
+        typer.echo(unanswered)
         typer.echo("")
     if routing:
         typer.echo(f"Routing: {format_sources(routing)}")

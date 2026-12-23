@@ -93,7 +93,8 @@ class OrganizationShare:
     Attributes
     ----------
     attribution : Attribution
-        What the row stands for; every request counts in exactly one row.
+        What the row stands for; every request counts in exactly one row. With
+        ``UNKNOWN_ORGANIZATION``, there is one row per set of origin ASes.
     organizations : tuple of Organization
         The organization, or all of them for ``MULTIPLE_ORGANIZATIONS``; otherwise empty.
     ases : tuple of AutonomousSystem
@@ -290,9 +291,10 @@ def _shares(
     list of OrganizationShare
         The most bytes first, then the most requests, then by attribution and name.
     """
-    requests: dict[tuple[Attribution, tuple[Organization, ...]], int] = {}
-    sizes: dict[tuple[Attribution, tuple[Organization, ...]], int] = {}
-    ases: dict[tuple[Attribution, tuple[Organization, ...]], set[AutonomousSystem]] = {}
+    type Key = tuple[Attribution, tuple[Organization, ...], tuple[int, ...]]
+    requests: dict[Key, int] = {}
+    sizes: dict[Key, int] = {}
+    ases: dict[Key, set[AutonomousSystem]] = {}
     for entry in responses:
         address = server_ip(entry)
         origin = origins[address] if address is not None else None
@@ -306,7 +308,12 @@ def _shares(
             if origin is not None and named
             else ()
         )
-        key = (attribution, organizations)
+        unnamed = (
+            tuple(sorted(system.asn for system in origin.ases))
+            if origin is not None and attribution is Attribution.UNKNOWN_ORGANIZATION
+            else ()
+        )
+        key = (attribution, organizations, unnamed)
         requests[key] = requests.get(key, 0) + 1
         sizes[key] = sizes.get(key, 0) + entry_bytes(entry)
         ases.setdefault(key, set()).update(origin.ases if origin is not None else ())
@@ -331,6 +338,7 @@ def _shares(
             -share.requests,
             share.attribution,
             tuple(organization.name for organization in share.organizations),
+            tuple(system.asn for system in share.ases),
         ),
     )
 

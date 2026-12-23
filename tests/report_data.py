@@ -31,6 +31,7 @@ from hartography.dns import (
     ZoneLookup,
 )
 from hartography.har import summarize
+from hartography.lookups import locate_lookups
 from hartography.providers import identify_providers
 from hartography.routing import RoutingData
 from hartography.summary import build_summary
@@ -86,6 +87,7 @@ class Server:
     host: str
     address: str | None
     sizes: Sequence[int] = (1000,)
+    answers: tuple[str, ...] = ("203.0.113.200",)
     failed: int = 0
     headers: Mapping[str, str] = field(default_factory=dict)
     protocol: str | None = "TLS 1.3"
@@ -300,8 +302,10 @@ def make_summary(
     entries = [entry for server in servers for entry in _entries(server)]
     rules = synthetic_rules()
     hosts = summarize(entries)
-    origins = _routing_data(directory).report(entries) if routing else None
+    data = _routing_data(directory) if routing else None
+    origins = data.report(entries) if data else None
     names = _dns_report(servers) if dns else None
+    handshakes = _tls_report(servers) if tls else None
     summary = build_summary(
         CaptureResult(
             url=url,
@@ -315,13 +319,14 @@ def make_summary(
         hosts,
         origins,
         names,
-        _tls_report(servers) if tls else None,
+        handshakes,
         identify_providers(entries, origins, names, rules) if origins else None,
         classify_control(
             entries, origins, site_country("www.example.test", rules, chosen=country), rules
         )
         if origins
         else None,
+        locate_lookups(data, [host.host for host in hosts], names, handshakes) if data else None,
     )
     document: dict[str, Any] = json.loads(json.dumps(summary))
     if routing:
@@ -392,7 +397,12 @@ def _dns_report(servers: Sequence[Server]) -> DnsReport:
     for server in servers:
         chain = (CnameRecord(server.host, server.cname, 60),) if server.cname else ()
         address = AddressLookup(
-            Outcome.ANSWER, chain, (server.address or "203.0.113.200",), 60, STARTED, None
+            Outcome.ANSWER,
+            chain,
+            (server.address,) if server.address else server.answers,
+            60,
+            STARTED,
+            None,
         )
         missing = AddressLookup(Outcome.NO_DATA, chain, (), None, STARTED, None)
         zone = ZoneLookup(

@@ -28,6 +28,7 @@ and `report` exist.
 | `src/hartography/control.py` | Country of the site; state, global, local or foreign networks |
 | `src/hartography/dns.py` | CNAME chain, A, AAAA, TTLs and zone of each host, per resolver |
 | `src/hartography/tls.py` | Own TLS handshakes: certificate, validation and versions per server |
+| `src/hartography/lookups.py` | ASes of the addresses that DNS and the TLS probes gave, apart from the HAR |
 | `src/hartography/summary.py` | Summary JSON and the terminal tables |
 | `src/hartography/report.py` | Reads a summary and decides what the report shows |
 | `src/hartography/render.py` | Report to HTML with Jinja2, HTML to PDF with Chromium |

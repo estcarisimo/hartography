@@ -35,6 +35,17 @@ HOSTILE = (
         differs=True,
     ),
 )
+DEAD = tuple(Server(f"dead{index}.example.test", None, (), failed=1) for index in range(5))
+NAMED = tuple(
+    Server(
+        f"telemetry{index}.examplemetrics.test",
+        None,
+        (),
+        failed=1,
+        answers=("203.0.113.20", "192.0.2.10"),
+    )
+    for index in range(5)
+)
 TAGS = frozenset(
     re.findall(
         r"\w+",
@@ -109,7 +120,7 @@ def test_hostile_values_are_text_in_html(tmp_path: Path) -> None:
         for result in host["dns"]["results"]:
             result["authority"].update(zone=PAYLOAD, nameservers=[PAYLOAD])
             result["a"]["cname_chain"] = [{"name": PAYLOAD, "target": PAYLOAD, "ttl": 1}]
-        for address in host["addresses"]:
+        for address in (*host["addresses"], *host["lookup_addresses"]):
             address["organizations"] = _hostile(address["organizations"])
         for record in host["providers"]:
             for item in (*record["providers"], *record["suggested"]):
@@ -180,6 +191,9 @@ def test_an_error_page_starts_with_a_warning(tmp_path: Path, status: int) -> Non
     body = html[html.index("<body>") :]
     assert body.index("Warning: this is an error page, not the site") < body.index("<header>")
     assert f"The server answered HTTP {status}." in body
+    normal = _html(tmp_path)
+    tables = body[body.index("<h2>Organizations</h2>") :]
+    assert tables == normal[normal.index("<h2>Organizations</h2>") :]
 
 
 @pytest.mark.behaviour
@@ -250,10 +264,18 @@ def test_no_width_needs_sideways_scrolling(
         ({}, 1),
         ({"servers": TYPICAL}, 1),
         ({"page_status": 403}, 1),
+        ({"servers": TYPICAL, "page_status": 503}, 1),
+        ({"servers": (*ORDINARY, *DEAD), "page_status": 503}, 1),
+        ({"servers": (*TYPICAL, *DEAD)}, 1),
+        ({"servers": (*TYPICAL, *DEAD), "page_status": 503}, 1),
+        ({"servers": (*ORDINARY, *NAMED), "page_status": 503}, 1),
+        ({"servers": (*TYPICAL, *NAMED)}, 1),
+        ({"servers": (*TYPICAL, *NAMED), "page_status": 503}, 1),
         ({"routing": False, "dns": False, "tls": False}, 1),
         ({"servers": many_servers()}, 2),
         ({"walk": synthetic_walk(10)}, 1),
         ({"servers": TYPICAL, "walk": synthetic_walk(10)}, 1),
+        ({"servers": (*TYPICAL, *NAMED), "page_status": 503, "walk": synthetic_walk(10)}, 1),
         ({"routing": False, "dns": False, "tls": False, "walk": synthetic_walk(3)}, 1),
     ],
 )

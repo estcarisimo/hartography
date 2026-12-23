@@ -137,6 +137,16 @@ class TruncatingHandler(QuietHandler):
         self.wfile.write(b"cut short")
 
 
+class EmptyErrorHandler(QuietHandler):
+    """Answers every request with a 503 that has no body."""
+
+    def do_GET(self) -> None:
+        """Send the status and an empty body."""
+        self.send_response(503)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
 @dataclass(frozen=True)
 class Page:
     """The answer to one path: status, HTML body and where it redirects to, if it does."""

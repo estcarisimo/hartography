@@ -49,6 +49,9 @@ class FakeContext:
         self.har_path: Path | None = None
         self.closed = False
 
+    def on(self, event: str, handler: Any) -> None:
+        """Accept an event handler and never call it."""
+
     def new_page(self) -> FakePage:
         """Open a page."""
         return FakePage(self.goto_error, self.wait_error)

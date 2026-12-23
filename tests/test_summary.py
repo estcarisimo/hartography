@@ -25,12 +25,20 @@ from hartography.dns import (
     ZoneLookup,
 )
 from hartography.har import HostSummary, TlsDetails
+from hartography.lookups import LookupAddress, LookupSource
 from hartography.providers import identify_providers
-from hartography.routing import Attribution, AutonomousSystem, OrganizationShare, RoutingReport
+from hartography.routing import (
+    AddressOrigin,
+    Attribution,
+    AutonomousSystem,
+    OrganizationShare,
+    RoutingReport,
+)
 from hartography.summary import (
     build_summary,
     format_control,
     format_dns,
+    format_lookups,
     format_probes,
     format_providers,
     format_resolvers,
@@ -79,7 +87,7 @@ RESULT = CaptureResult(
 def test_build_summary() -> None:
     summary = build_summary(RESULT, HOSTS)
     assert {key: summary[key] for key in summary if key != "hosts"} == {
-        "schema": 2,
+        "schema": 3,
         "hartography": __version__,
         "browser": "chromium 160.0.8195.19",
         "url": "https://www.example.test/",
@@ -109,6 +117,7 @@ def test_build_summary() -> None:
         "control": None,
         "dns": None,
         "tls_probes": None,
+        "lookup_addresses": None,
     }
     assert summary["hosts"][1]["tls"] == {
         "protocol": "TLS 1.3",
@@ -413,7 +422,7 @@ def tls_report() -> TlsReport:
 def test_tls_probes_stay_apart_from_what_chromium_saw(tls_report: TlsReport) -> None:
     plain = build_summary(RESULT, HOSTS)
     summary = build_summary(RESULT, HOSTS, tls=tls_report)
-    assert summary["schema"] == plain["schema"] == 2
+    assert summary["schema"] == plain["schema"] == 3
     assert summary["tls_probes"] == tls_report.to_record()
     probes = [host.pop("tls_probes") for host in summary["hosts"]]
     assert [[probe["port"] for probe in host] for host in probes[:2]] == [[443, 8443], [443]]
@@ -517,6 +526,21 @@ def test_format_control_labels(tmp_path: Path) -> None:
 def test_format_site_country(tmp_path: Path, site: SiteCountry, line: str) -> None:
     routing = synthetic_routing(tmp_path).report([])
     assert format_site_country(classify_control([], routing, site, synthetic_rules())) == line
+
+
+@pytest.mark.behaviour
+def test_format_lookups_puts_an_address_without_a_prefix_last() -> None:
+    blocked = AddressOrigin("203.0.113.200", None, None, (), (), ())
+    covered = AddressOrigin(
+        "192.0.2.10", "192.0.2.0/24", "64501", (AutonomousSystem(64501, None),), (), (64501,)
+    )
+    found = tuple(LookupAddress(origin, (LookupSource.DNS,)) for origin in (blocked, covered))
+    row = format_lookups([HOSTS[3]], {"ads.example.test": found}).splitlines()[-1]
+    assert re.split(r"\s{2,}", row) == [
+        "ads.example.test",
+        "AS64501 (unknown organization) +1",
+        "-",
+    ]
 
 
 @pytest.mark.behaviour
