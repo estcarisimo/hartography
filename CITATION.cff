@@ -3,7 +3,7 @@ message: "If you use hartography in your work, please cite it and the IMC 2024 a
 title: "hartography"
 type: software
 version: 0.1.1
-date-released: 2026-12-22
+date-released: 2026-12-23
 license: MIT
 repository-code: "https://github.com/estcarisimo/hartography"
 abstract: "Load a website in Chrome, capture its HAR, and report where it is hosted: providers, DNS and certificates."
