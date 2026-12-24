@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
 ### Added
 
 - `capture --org-source borges` shares requests and bytes out by the organizations of Borges, which
@@ -44,6 +46,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [S
   reads schemas 1 to 3.
 - The report's table of hosts shows the AS next to the organization, and an unknown control lists its
   networks. The warning on an error page says that the site's normal page can use other networks.
+- If Chromium received no bytes, the report's main answer names the network that answered the most
+  requests.
 - Hartography depends on `arro3-core` and `arro3-io`, which read the Parquet files of Borges.
 - Pages of the documentation site have titles that name what they cover, such as "Chromium sandbox,
   seccomp and AppArmor". Their addresses are the same.
